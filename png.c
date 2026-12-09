@@ -13,6 +13,7 @@ static noreturn void png_die(png_struct *png_ptr, const char *error_msg) {
 
 // clamp to RGB range
 static float clamp(float x) { return CLAMP(x, 0.f, 255.f); }
+static unsigned uroundf(float x) { return (unsigned)(x + 0.5f); }
 
 // write image to PNG file
 void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
@@ -62,9 +63,9 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
       float cri = *p(cr->fdata, j, i, cr->w, cr->h);
 
       // YCbCr -> RGB
-      unsigned r = clamp(yi + Cr * cri) * bitfactor;
-      unsigned g = clamp(yi - Cgb * cbi - Cgr * cri) * bitfactor;
-      unsigned b = clamp(yi + Cb * cbi) * bitfactor;
+      unsigned r = uroundf(clamp(yi + Cr * cri) * bitfactor);
+      unsigned g = uroundf(clamp(yi - Cgb * cbi - Cgr * cri) * bitfactor);
+      unsigned b = uroundf(clamp(yi + Cb * cbi) * bitfactor);
 
       // write to png line
       png_byte *here = &image_data[((size_t)i * w + j) * 3 * depth];
