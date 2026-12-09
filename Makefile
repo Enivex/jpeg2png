@@ -18,7 +18,7 @@ SAVE_ASM=0
 WINDOWS=0
 
 # VARIABLES
-CFLAGS+=-std=c11 -pedantic
+CFLAGS+=-std=c23 -pedantic
 CFLAGS+=-msse2 -mfpmath=sse
 CFLAGS+=-g
 WARN_FLAGS+=-Wall -Wextra -Winline -Wshadow
