@@ -9,6 +9,7 @@
 struct jpeg {
   unsigned h;
   unsigned w;
+  unsigned channels;
   struct coef coefs[3];
 };
 

@@ -65,15 +65,15 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
 }
 
 static void compute_step_tv_inner_simd(unsigned w, unsigned h,
-                                       unsigned nchannel,
-                                       struct aux auxs[nchannel], unsigned x,
+                                       unsigned channels,
+                                       struct aux auxs[channels], unsigned x,
                                        unsigned y, double *tv) {
   const __m128 minf = _mm_set_ps1(INFINITY);
   const __m128 mzero = _mm_set_ps1(0.);
 
   __m128 g_xs[3] = {0};
   __m128 g_ys[3] = {0};
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     struct aux *aux = &auxs[c];
     __m128 here = _mm_load_ps(p(aux->fdata, x, y, w, h));
     // forward gradient x
@@ -83,13 +83,13 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h,
   }
   // norm
   __m128 g_norm = mzero;
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     g_norm += SQR(g_xs[c]);
     g_norm += SQR(g_ys[c]);
   }
   g_norm = _mm_sqrt_ps(g_norm);
 
-  float alpha = 1. / sqrtf(nchannel);
+  float alpha = 1. / sqrtf(channels);
   *tv += alpha * g_norm[0];
   *tv += alpha * g_norm[1];
   *tv += alpha * g_norm[2];
@@ -101,7 +101,7 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h,
   g_norm = _mm_or_ps(g_norm, _mm_and_ps(minf, _mm_cmpeq_ps(g_norm, mzero)));
 
   // compute derivatives
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     __m128 g_x = g_xs[c];
     __m128 g_y = g_ys[c];
     struct aux *aux = &auxs[c];
@@ -130,31 +130,31 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h,
     }
   }
   // store
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     struct aux *aux = &auxs[c];
     _mm_store_ps(p(aux->temp[0], x, y, w, h), g_xs[c]);
     _mm_store_ps(p(aux->temp[1], x, y, w, h), g_ys[c]);
   }
 }
 
-static double compute_step_tv_simd(unsigned w, unsigned h, unsigned nchannel,
-                                   struct aux auxs[nchannel]) {
+static double compute_step_tv_simd(unsigned w, unsigned h, unsigned channels,
+                                   struct aux auxs[channels]) {
   if (w < 4) {
-    return compute_step_tv_c(w, h, nchannel, auxs);
+    return compute_step_tv_c(w, h, channels, auxs);
   }
 
   double tv = 0.;
-  ASSUME(nchannel <= 3);
+  ASSUME(channels <= 3);
   for (unsigned y = 0; y < h - 1; y++) {
     for (unsigned x = 0; x < w - 4; x += 4) {
-      compute_step_tv_inner_simd(w, h, nchannel, auxs, x, y, &tv);
+      compute_step_tv_inner_simd(w, h, channels, auxs, x, y, &tv);
     }
     for (unsigned x = w - 4; x < w; x++) {
-      compute_step_tv_inner_c(w, h, nchannel, auxs, x, y, &tv);
+      compute_step_tv_inner_c(w, h, channels, auxs, x, y, &tv);
     }
   }
   for (unsigned x = 0; x < w; x++) {
-    compute_step_tv_inner_c(w, h, nchannel, auxs, x, h - 1, &tv);
+    compute_step_tv_inner_c(w, h, channels, auxs, x, h - 1, &tv);
   }
   return tv;
 }
@@ -178,8 +178,8 @@ static void clamp_dct_simd(struct coef *coef, float *boxed, unsigned blocks) {
 }
 
 static void compute_step_tv2_inner_simd(unsigned w, unsigned h,
-                                        unsigned nchannel,
-                                        struct aux auxs[nchannel], float alpha,
+                                        unsigned channels,
+                                        struct aux auxs[channels], float alpha,
                                         unsigned x, unsigned y, double *tv2) {
   __m128 g_xxs[3] = {0};
   __m128 g_xy_syms[3] = {0};
@@ -189,9 +189,9 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h,
   const __m128 minf = _mm_set_ps1(INFINITY);
   const __m128 mzero = _mm_set_ps1(0.);
 
-  __m128 malpha = _mm_set_ps1(alpha * 1. / sqrtf(nchannel));
+  __m128 malpha = _mm_set_ps1(alpha * 1. / sqrtf(channels));
 
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     struct aux *aux = &auxs[c];
 
     __m128 g_x = _mm_load_ps(p(aux->temp[0], x, y, w, h));
@@ -211,7 +211,7 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h,
 
   // norm
   __m128 g2_norm = mzero;
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     g2_norm += SQR(g_xxs[c]) + mtwo * SQR(g_xy_syms[c]) + SQR(g_yys[c]);
   }
   g2_norm = _mm_sqrt_ps(g2_norm);
@@ -225,7 +225,7 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h,
   // set zeroes to infinity
   g2_norm = _mm_or_ps(g2_norm, _mm_and_ps(minf, _mm_cmpeq_ps(g2_norm, mzero)));
 
-  for (unsigned c = 0; c < nchannel; c++) {
+  for (unsigned c = 0; c < channels; c++) {
     __m128 g_xx = g_xxs[c];
     __m128 g_yy = g_yys[c];
     __m128 g_xy_sym = g_xy_syms[c];
@@ -285,29 +285,29 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h,
   }
 }
 
-static double compute_step_tv2_simd(unsigned w, unsigned h, unsigned nchannel,
-                                    struct aux auxs[nchannel], float alpha) {
+static double compute_step_tv2_simd(unsigned w, unsigned h, unsigned channels,
+                                    struct aux auxs[channels], float alpha) {
   if (w < 8 || h < 2) {
-    return compute_step_tv2_c(w, h, nchannel, auxs, alpha);
+    return compute_step_tv2_c(w, h, channels, auxs, alpha);
   }
 
   double tv2 = 0.;
   for (unsigned x = 0; x < w; x++) {
-    compute_step_tv2_inner_c(w, h, nchannel, auxs, alpha, x, 0, &tv2);
+    compute_step_tv2_inner_c(w, h, channels, auxs, alpha, x, 0, &tv2);
   }
   for (unsigned y = 1; y < h - 1; y++) {
     for (unsigned x = 0; x < 4; x++) {
-      compute_step_tv2_inner_c(w, h, nchannel, auxs, alpha, x, y, &tv2);
+      compute_step_tv2_inner_c(w, h, channels, auxs, alpha, x, y, &tv2);
     }
     for (unsigned x = 4; x < w - 4; x += 4) {
-      compute_step_tv2_inner_simd(w, h, nchannel, auxs, alpha, x, y, &tv2);
+      compute_step_tv2_inner_simd(w, h, channels, auxs, alpha, x, y, &tv2);
     }
     for (unsigned x = w - 4; x < w; x++) {
-      compute_step_tv2_inner_c(w, h, nchannel, auxs, alpha, x, y, &tv2);
+      compute_step_tv2_inner_c(w, h, channels, auxs, alpha, x, y, &tv2);
     }
   }
   for (unsigned x = 0; x < w; x++) {
-    compute_step_tv2_inner_c(w, h, nchannel, auxs, alpha, x, h - 1, &tv2);
+    compute_step_tv2_inner_c(w, h, channels, auxs, alpha, x, h - 1, &tv2);
   }
   return tv2;
 }

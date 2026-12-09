@@ -124,11 +124,11 @@ void decode_file(const char *infile, const char *outfile,
   struct jpeg jpeg;
   read_jpeg(in, &jpeg);
   fclose(in);
-  for (unsigned c = 0; c < 3; c++) {
+  for (unsigned c = 0; c < jpeg.channels; c++) {
     struct coef *coef = &jpeg.coefs[c];
     decode_coefficients(coef);
   }
-  for (unsigned i = 0; i < 3; i++) {
+  for (unsigned i = 0; i < jpeg.channels; i++) {
     struct coef *coef = &jpeg.coefs[i];
     float *temp = alloc_simd(sizeof(float) * coef->h * coef->w);
 
@@ -140,16 +140,21 @@ void decode_file(const char *infile, const char *outfile,
 
   // smooth
   if (all_together) {
-    plog->channel = 3;
-    compute(3, jpeg.coefs, plog, pb, weights[0], pweights, iterations[0]);
+    plog->channel = jpeg.channels;
+    compute(jpeg.channels, jpeg.coefs, plog, pb, weights[0], pweights,
+            iterations[0]);
   } else {
     struct logger log = *plog;
                 OPENMP(parallel for schedule(dynamic) firstprivate(log))
-                for (unsigned i = 0; i < 3; i++) {
+                for (unsigned i = 0; i < jpeg.channels; i++) {
                   log.channel = i;
                   struct coef *coef = &jpeg.coefs[i];
                   compute(1, coef, &log, pb, weights[i], &pweights[i],
                           iterations[i]);
+                }
+                if (jpeg.channels == 1 && pb) {
+                  OPENMP(critical(progressbar))
+                  progressbar_add(pb, iterations[1] + iterations[2]);
                 }
   }
 
@@ -164,12 +169,13 @@ void decode_file(const char *infile, const char *outfile,
   if (!out) {
     die_perror("could not open output file `%s`", outfile);
   }
-  write_png(out, jpeg.w, jpeg.h, png_bits, &jpeg.coefs[0], &jpeg.coefs[1],
-            &jpeg.coefs[2]);
+  write_png(out, jpeg.w, jpeg.h, png_bits, jpeg.channels, &jpeg.coefs[0],
+            jpeg.channels == 3 ? &jpeg.coefs[1] : NULL,
+            jpeg.channels == 3 ? &jpeg.coefs[2] : NULL);
   fclose(out);
 
   // clean up
-  for (unsigned i = 0; i < 3; i++) {
+  for (unsigned i = 0; i < jpeg.channels; i++) {
     free_simd(jpeg.coefs[i].fdata);
     free(jpeg.coefs[i].data);
   }

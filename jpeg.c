@@ -35,9 +35,10 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
   jpeg->h = d.image_height;
   jpeg->w = d.image_width;
 
-  if (d.num_components != 3) {
-    die("only 3 component jpegs are supported");
+  if (d.num_components != 1 && d.num_components != 3) {
+    die("only grayscale and 3 component jpegs are supported");
   }
+  jpeg->channels = d.num_components;
 
   for (int c = 0; c < d.num_components; c++) {
     unsigned i = d.comp_info[c].quant_tbl_no;
