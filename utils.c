@@ -11,7 +11,7 @@
 void die_message_start() {
   if (main_progressbar) {
     progressbar_clear(main_progressbar);
-    main_progressbar = NULL;
+    main_progressbar = nullptr;
   }
   fprintf(stderr, "jpeg2png: ");
 }
@@ -35,7 +35,7 @@ noreturn void die_perror(const char *msg, ...) {
   vfprintf(stderr, msg, l);
   va_end(l);
   fprintf(stderr, ": ");
-  perror(NULL);
+  perror(nullptr);
   exit(EXIT_FAILURE);
 }
 

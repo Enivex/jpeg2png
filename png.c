@@ -28,7 +28,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits,
   int color_type = channels == 1 ? PNG_COLOR_TYPE_GRAY : PNG_COLOR_TYPE_RGB;
 
   png_struct *png_ptr =
-      png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+      png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
   if (!png_ptr) {
     die("could not initialize PNG write struct");
   }
@@ -39,13 +39,13 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits,
   }
 
   void *error = png_get_error_ptr(png_ptr);
-  png_set_error_fn(png_ptr, error, png_die, NULL);
+  png_set_error_fn(png_ptr, error, png_die, nullptr);
   png_init_io(png_ptr, out);
   png_set_IHDR(png_ptr, info_ptr, w, h, bits, color_type, PNG_INTERLACE_NONE,
                PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
   png_write_info(png_ptr, info_ptr);
 
-    png_byte *image_data = malloc(sizeof(png_byte) * h * w * channels * bytes);
+  png_byte *image_data = malloc(sizeof(png_byte) * h * w * channels * bytes);
   if (!image_data) {
     die("could not allocate image data");
   }

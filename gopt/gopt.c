@@ -163,7 +163,7 @@ void *gopt_sort(int *argc, const char **argv, const void *opt_specs) {
                     free(opts);
                     exit(EX_USAGE);
                   }
-                  next_option->arg = NULL;
+                  next_option->arg = nullptr;
                 }
                 ++next_option;
               }
@@ -215,7 +215,7 @@ void *gopt_sort(int *argc, const char **argv, const void *opt_specs) {
                       ++next_option;
                       goto break_2;
                     }
-                    next_option->arg = NULL;
+                    next_option->arg = nullptr;
                     ++next_option;
                     goto continue_2;
                   }
@@ -235,7 +235,7 @@ void *gopt_sort(int *argc, const char **argv, const void *opt_specs) {
         *next_operand++ = *arg_p;
 
     next_option->key = 0;
-    *next_operand = NULL;
+    *next_operand = nullptr;
     *argc = next_operand - argv;
   }
   return opts;
@@ -272,7 +272,7 @@ const char *gopt_arg_i(const void *vptr_opts, int key, size_t i) {
         return opts->arg;
       --i;
     }
-  return NULL;
+  return nullptr;
 }
 
 size_t gopt_args(const void *vptr_opts, int key, const char **args,
@@ -289,7 +289,7 @@ size_t gopt_args(const void *vptr_opts, int key, const char **args,
       *args_ptr++ = opts->arg;
     }
   if (args_stop != args_ptr)
-    *args_ptr = NULL;
+    *args_ptr = nullptr;
   return args_ptr - args;
 }
 

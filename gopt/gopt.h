@@ -38,7 +38,7 @@ read http://www.purposeful.co.uk/tfl/
 #define gopt_option(k, f, s, l) {k, f, s, l}
 #define gopt_shorts(...) (const char *)(const char[]){__VA_ARGS__, 0}
 #define gopt_longs(...)                                                        \
-  (const char **)(const char *[]) { __VA_ARGS__, NULL }
+  (const char **)(const char *[]) { __VA_ARGS__, nullptr }
 
 void *gopt_sort(int *argc, const char **argv, const void *opt_specs);
 /* returns a pointer for use in the following calls
@@ -55,7 +55,7 @@ size_t gopt_arg(const void *opts, int key, const char **arg);
  */
 const char *gopt_arg_i(const void *opts, int key, size_t i);
 /* returns a pointer to the ith (starting at zero) occurance
- * of the option, or NULL if it was not specified that many times
+ * of the option, or nullptr if it was not specified that many times
  */
 size_t gopt_args(const void *opts, int key, const char **args, size_t args_len);
 /* returns the number of times the option was specified

@@ -170,8 +170,8 @@ void decode_file(const char *infile, const char *outfile,
     die_perror("could not open output file `%s`", outfile);
   }
   write_png(out, jpeg.w, jpeg.h, png_bits, jpeg.channels, &jpeg.coefs[0],
-            jpeg.channels == 3 ? &jpeg.coefs[1] : NULL,
-            jpeg.channels == 3 ? &jpeg.coefs[2] : NULL);
+            jpeg.channels == 3 ? &jpeg.coefs[1] : nullptr,
+            jpeg.channels == 3 ? &jpeg.coefs[2] : nullptr);
   fclose(out);
 
   // clean up
@@ -280,7 +280,7 @@ int main(int argc, const char **argv) {
 #endif
   }
 
-  FILE *csv_log = NULL;
+  FILE *csv_log = nullptr;
   if (gopt_arg(options, 'c', &arg_string)) {
     csv_log = fopen(arg_string, "wb");
     if (!csv_log) {
@@ -371,7 +371,7 @@ int main(int argc, const char **argv) {
           log.filename = infile;
 
           decode_file(infile, outfile, iterations, weights, pweights, png_bits,
-                      all_together, quiet ? NULL : &pb, &log);
+                      all_together, quiet ? nullptr : &pb, &log);
         }
 
         // clean up
@@ -384,7 +384,7 @@ int main(int argc, const char **argv) {
 
         if (!quiet) {
           progressbar_clear(&pb);
-          main_progressbar = NULL;
+          main_progressbar = nullptr;
         }
 
         gopt_free(options);

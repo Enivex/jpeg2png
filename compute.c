@@ -333,7 +333,7 @@ static void aux_init(unsigned w, unsigned h, struct coef *coef,
   }
   aux->fdata = fdata;
   free_simd(coef->fdata);
-  coef->fdata = NULL;
+  coef->fdata = nullptr;
 
   float *fista = alloc_simd(sizeof(float) * h * w);
   memcpy(fista, fdata, sizeof(float) * h * w);
@@ -496,7 +496,7 @@ void compute(unsigned nc, struct coef coefs[nc], struct logger *log,
     struct aux *aux = &auxs[c];
     struct coef *coef = &coefs[c];
     coef->fdata = aux->fdata;
-    aux->fdata = NULL;
+    aux->fdata = nullptr;
     coef->w = w;
     coef->h = h;
     aux_destroy(aux);
