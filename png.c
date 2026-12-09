@@ -41,7 +41,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
     die("could not allocate image data");
   }
 
-  float bitfactor = bits == 8 ? 1.0f : 257.0f;
+  const float bitfactor = bits == 8 ? 1.0f : 257.0f;
   // write png lines
   for (unsigned i = 0; i < h; i++) {
     for (unsigned j = 0; j < w; j++) {
