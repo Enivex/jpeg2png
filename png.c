@@ -41,6 +41,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
     die("could not allocate image data");
   }
 
+  float bitfactor = bits == 8 ? 1.0f : 257.0f;
   // write png lines
   for (unsigned i = 0; i < h; i++) {
     for (unsigned j = 0; j < w; j++) {
@@ -49,7 +50,6 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
       float cri = *p(cr->fdata, j, i, cr->w, cr->h);
 
       // YCbCr -> RGB
-      float bitfactor = (1 << bits) / 256.;
       unsigned r = clamp(yi + 1.402 * cri) * bitfactor;
       unsigned g = clamp(yi - 0.34414 * cbi - 0.71414 * cri) * bitfactor;
       unsigned b = clamp(yi + 1.772 * cbi) * bitfactor;
