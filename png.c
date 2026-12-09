@@ -12,7 +12,7 @@ static noreturn void png_die(png_struct *png_ptr, const char *error_msg) {
 }
 
 // clamp to RGB range
-static float clamp(float x) { return CLAMP(x, 0., 255.); }
+static float clamp(float x) { return CLAMP(x, 0.f, 255.f); }
 
 // write image to PNG file
 void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
@@ -42,6 +42,18 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
   }
 
   const float bitfactor = bits == 8 ? 1.0f : 257.0f;
+
+  // ITU-R BT.601 constants for YCbCr to RGB conversion
+  const float Kr = 0.299f;
+  const float Kb = 0.114f;
+  const float Kg = 1.0f - Kr - Kb;
+
+  // Coefficients for YCbCr to RGB conversion
+  const float Cb = 2.0f * (1.0f - Kb);
+  const float Cr = 2.0f * (1.0f - Kr);
+  const float Cgb = (Cb * Kb) / Kg;
+  const float Cgr = (Cr * Kr) / Kg;
+
   // write png lines
   for (unsigned i = 0; i < h; i++) {
     for (unsigned j = 0; j < w; j++) {
@@ -50,9 +62,9 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, struct coef *y,
       float cri = *p(cr->fdata, j, i, cr->w, cr->h);
 
       // YCbCr -> RGB
-      unsigned r = clamp(yi + 1.402 * cri) * bitfactor;
-      unsigned g = clamp(yi - 0.34414 * cbi - 0.71414 * cri) * bitfactor;
-      unsigned b = clamp(yi + 1.772 * cbi) * bitfactor;
+      unsigned r = clamp(yi + Cr * cri) * bitfactor;
+      unsigned g = clamp(yi - Cgb * cbi - Cgr * cri) * bitfactor;
+      unsigned b = clamp(yi + Cb * cbi) * bitfactor;
 
       // write to png line
       png_byte *here = &image_data[((size_t)i * w + j) * 3 * depth];
