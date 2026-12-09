@@ -4,3 +4,5 @@
 *.d
 *.exe
 jpeg2png
+
+.vscode/

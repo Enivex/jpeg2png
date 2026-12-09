@@ -1,15 +1,15 @@
 #ifndef JPEG2PNG_JPEG_H
 #define JPEG2PNG_JPEG_H
 
-#include <stdio.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "jpeg2png.h"
 
 struct jpeg {
-        unsigned h;
-        unsigned w;
-        struct coef coefs[3];
+  unsigned h;
+  unsigned w;
+  struct coef coefs[3];
 };
 
 void read_jpeg(FILE *in, struct jpeg *jpeg);

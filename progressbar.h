@@ -2,8 +2,8 @@
 #define JPEG2PNG_PROGRESSBAR_H
 
 struct progressbar {
-        unsigned current;
-        unsigned max;
+  unsigned current;
+  unsigned max;
 };
 
 // initialize progressbar with maximum value
