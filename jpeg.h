@@ -1,5 +1,4 @@
-#ifndef JPEG2PNG_JPEG_H
-#define JPEG2PNG_JPEG_H
+#pragma once
 
 #include <stdint.h>
 #include <stdio.h>
@@ -15,4 +14,3 @@ struct jpeg {
 
 void read_jpeg(FILE *in, struct jpeg *jpeg);
 void decode_coefficients(struct coef *coef);
-#endif

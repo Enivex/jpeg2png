@@ -1,6 +1,3 @@
-#ifndef JPEG2PNG_FP_EXCEPTIONS_H
-#define JPEG2PNG_FP_EXCEPTIONS_H
+#pragma once
 
 void enable_fp_exceptions(void);
-
-#endif

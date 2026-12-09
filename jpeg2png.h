@@ -1,5 +1,4 @@
-#ifndef JPEG2PNG_JPEG2PNG_H
-#define JPEG2PNG_JPEG2PNG_H
+#pragma once
 
 #include "progressbar.h"
 #include <stdint.h>
@@ -20,5 +19,3 @@ struct coef {
 };
 
 extern struct progressbar *main_progressbar;
-
-#endif

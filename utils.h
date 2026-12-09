@@ -1,5 +1,4 @@
-#ifndef JPEG2PNG_UTILS_H
-#define JPEG2PNG_UTILS_H
+#pragma once
 
 #include <assert.h>
 #include <stdbool.h>
@@ -124,5 +123,3 @@ static inline void free_simd(void *p) {
   free(p);
 #endif
 }
-
-#endif

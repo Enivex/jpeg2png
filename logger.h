@@ -1,5 +1,4 @@
-#ifndef JPEG2PNG_LOGGER_H
-#define JPEG2PNG_LOGGER_H
+#pragma once
 
 #include <stdio.h>
 
@@ -13,5 +12,3 @@ struct logger {
 void logger_start(struct logger *log, FILE *csv_log);
 void logger_log(struct logger *log, double objective, double prob_dist,
                 double tv, double tv2);
-
-#endif

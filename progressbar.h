@@ -1,5 +1,4 @@
-#ifndef JPEG2PNG_PROGRESSBAR_H
-#define JPEG2PNG_PROGRESSBAR_H
+#pragma once
 
 struct progressbar {
   unsigned current;
@@ -16,5 +15,3 @@ void progressbar_add(struct progressbar *pb, unsigned n);
 void progressbar_inc(struct progressbar *pb);
 // clear line of progress bar
 void progressbar_clear(struct progressbar *pb);
-
-#endif

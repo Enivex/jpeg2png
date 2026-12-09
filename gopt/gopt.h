@@ -17,8 +17,7 @@ Before modifying or distributing this software I ask that you would please
 read http://www.purposeful.co.uk/tfl/
 */
 
-#ifndef GOPT_H_INCLUDED
-#define GOPT_H_INCLUDED
+#pragma once
 
 #include <stddef.h>
 
@@ -68,4 +67,3 @@ void gopt_free(void *opts);
 /* releases memory allocated in the corresponding call to gopt_sort()
  * opts can no longer be used
  */
-#endif /* GOPT_H_INCLUDED */
