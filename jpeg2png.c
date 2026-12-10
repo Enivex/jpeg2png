@@ -1,8 +1,8 @@
+#include "gopt/gopt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdnoreturn.h>
 #include <string.h>
-#include "gopt/gopt.h"
 
 #include "box.h"
 #include "compute.h"
@@ -21,13 +21,12 @@ static const unsigned default_iterations = 50;
 
 // print usage information and die
 noreturn static void usage() {
-  printf("usage: jpeg2png picture.jpg ... [-o picture.png] ... [flags...]\n"
+  printf("usage: jpeg2png picture.jpg [-o picture.png] [flags...]\n"
          "\n"
          "-o picture.png\n"
          "--output picture.png\n"
          "\tpicture.png is the file name of the output file\n"
          "\tthe output file will be overwritten if this flag is used\n"
-         "\tmust be specified either zero times or once for every input file\n"
          "\tdefault value: original file name with the extension .png\n"
          "\n");
   printf("-f\n"
@@ -174,8 +173,7 @@ int main(int argc, const char **argv) {
           gopt_option('h', GOPT_NOARG, gopt_shorts('h', '?'),
                       gopt_longs("help")),
           gopt_option('V', GOPT_NOARG, gopt_shorts('V'), gopt_longs("version")),
-          gopt_option('o', GOPT_ARG | GOPT_REPEAT, gopt_shorts('o'),
-                      gopt_longs("output")),
+          gopt_option('o', GOPT_ARG, gopt_shorts('o'), gopt_longs("output")),
           gopt_option('f', GOPT_NOARG, gopt_shorts('f'), gopt_longs("force")),
           gopt_option('c', GOPT_ARG, gopt_shorts('c'), gopt_longs("csv-log")),
           gopt_option('q', GOPT_NOARG, gopt_shorts('q'), gopt_longs("quiet")),
@@ -194,7 +192,7 @@ int main(int argc, const char **argv) {
     printf("jpeg2png version " JPEG2PNG_VERSION " licensed GPLv3+\n");
     exit(EXIT_FAILURE);
   }
-  if (argc < 2 || gopt(options, 'h')) {
+  if (argc != 2 || gopt(options, 'h')) {
     usage();
   }
 
@@ -263,90 +261,65 @@ int main(int argc, const char **argv) {
   struct logger log;
   logger_start(&log, csv_log);
 
-  // get output filenames, do basic file checking
-  unsigned nin = argc - 1;
-  unsigned nout = gopt(options, 'o');
-  if (!(nout == 0 || nout == nin)) {
-    die("must give output file names for all input files or none");
-  }
-
-  char **outfiles = malloc(sizeof(*outfiles) * nin);
-  if (!outfiles) {
-    die("could not allocate outfiles");
-  }
-  if (nout) {
-    gopt_args(options, 'o', (const char **)outfiles, nout);
-  } else {
-    for (unsigned i = 0; i < nin; i++) {
-      const char *infile = argv[1 + i];
-      FILE *in = fopen(infile, "rb");
-      if (!in) {
-        die("could not open input file `%s`", infile);
-      }
-      fclose(in);
-
-      unsigned l = strlen(infile);
-      unsigned e = l;
-      if (l >= 5 && memcmp(".jpeg", &infile[l - 5], 5) == 0) {
-        e = l - 5;
-      } else if (l >= 4 && memcmp(".jpg", &infile[l - 4], 4) == 0) {
-        e = l - 4;
-      }
-      char *outfile = malloc(e + 4 + 1);
-      if (!outfile) {
-        die("could not allocate outfile");
-      }
-      memcpy(outfile, infile, e);
-      memcpy(outfile + e, ".png", 5);
-
-      if (!nout && !force) {
-        // don't overwrite when not given -o or -f, racy
-        FILE *out = fopen(outfile, "rb");
-        if (out) {
-          die("not overwriting output file `%s`", outfile);
-        }
-      }
-
-      FILE *out = fopen(outfile, "wb");
-      if (!out) {
-        die("could not open output file `%s`", outfile);
-      }
-      fclose(out);
-      remove(outfile);
-
-      outfiles[i] = outfile;
+  const char *infile = argv[1];
+  const char *outfile;
+  char *default_outfile = nullptr;
+  if (!gopt_arg(options, 'o', &outfile)) {
+    FILE *in = fopen(infile, "rb");
+    if (!in) {
+      die("could not open input file `%s`", infile);
     }
+    fclose(in);
+
+    unsigned l = strlen(infile);
+    unsigned e = l;
+    if (l >= 5 && memcmp(".jpeg", &infile[l - 5], 5) == 0) {
+      e = l - 5;
+    } else if (l >= 4 && memcmp(".jpg", &infile[l - 4], 4) == 0) {
+      e = l - 4;
+    }
+    default_outfile = malloc(e + 4 + 1);
+    if (!default_outfile) {
+      die("could not allocate outfile");
+    }
+    memcpy(default_outfile, infile, e);
+    memcpy(default_outfile + e, ".png", 5);
+    outfile = default_outfile;
+
+    if (!force) {
+      // don't overwrite when not given -o or -f, racy
+      FILE *out = fopen(outfile, "rb");
+      if (out) {
+        die("not overwriting output file `%s`", outfile);
+      }
+    }
+
+    FILE *out = fopen(outfile, "wb");
+    if (!out) {
+      die("could not open output file `%s`", outfile);
+    }
+    fclose(out);
+    remove(outfile);
   }
 
   // initialize progress bar
   struct progressbar pb;
   if (!quiet) {
     if (all_together) {
-      progressbar_start(&pb, nin * iterations[0]);
+      progressbar_start(&pb, iterations[0]);
     } else {
-      progressbar_start(&pb,
-                        nin * (iterations[0] + iterations[1] + iterations[2]));
+      progressbar_start(&pb, iterations[0] + iterations[1] + iterations[2]);
     }
     main_progressbar = &pb;
   }
 
-  // decode each file smoothly
-  for (unsigned i = 0; i < nin; i++) {
-    const char *infile = argv[1 + i];
-    const char *outfile = outfiles[i];
-    log.filename = infile;
-
-    decode_file(infile, outfile, iterations, weights, pweights, png_bits,
-                all_together, quiet ? nullptr : &pb, &log);
-  }
+  // decode the input file smoothly
+  log.filename = infile;
+  decode_file(infile, outfile, iterations, weights, pweights, png_bits,
+              all_together, quiet ? nullptr : &pb, &log);
 
   // clean up
-  if (!nout) {
-    for (unsigned i = 0; i < nin; i++) {
-      free(outfiles[i]);
-    }
-  }
-  free(outfiles);
+  free(default_outfile);
 
   if (!quiet) {
     progressbar_clear(&pb);
@@ -355,7 +328,7 @@ int main(int argc, const char **argv) {
 
   gopt_free(options);
 
-        if (csv_log) {
-          fclose(csv_log);
-        }
+  if (csv_log) {
+    fclose(csv_log);
+  }
 }
