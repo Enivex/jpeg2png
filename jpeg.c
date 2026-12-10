@@ -10,10 +10,6 @@
 #include "ooura/dct.h"
 #include "utils.h"
 
-static inline unsigned updiv(unsigned x, unsigned y) {
-  return x / y + (x % y != 0);
-}
-
 // clean up progress bar when printing warnings
 static void die_output_message(struct jpeg_common_struct *c) {
   die_message_start();
@@ -71,10 +67,10 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
     channel->sub_x = d.max_h_samp_factor / i->h_samp_factor;
     channel->sub_y = d.max_v_samp_factor / i->v_samp_factor;
 
-    if (channel->h / 8 != updiv(updiv(jpeg->h, channel->sub_y), 8)) {
+    if (channel->h / 8 != ceil_div_u(ceil_div_u(jpeg->h, channel->sub_y), 8)) {
       die("jpeg invalid channel y size");
     }
-    if (channel->w / 8 != updiv(updiv(jpeg->w, channel->sub_x), 8)) {
+    if (channel->w / 8 != ceil_div_u(ceil_div_u(jpeg->w, channel->sub_x), 8)) {
       die("jpeg invalid channel x size");
     }
     if (SIZE_MAX / channel->h / channel->w / channel->sub_y / channel->sub_x <

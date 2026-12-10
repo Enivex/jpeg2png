@@ -34,6 +34,10 @@ static inline void swap_f_ptr(float **a, float **b) {
 
 static inline float sq_f(float x) { return x * x; }
 
+static inline unsigned ceil_div_u(unsigned x, unsigned y) {
+  return x / y + (x % y != 0);
+}
+
 // choose simd version or not, as chosen by the make parameter
 #ifdef USE_SIMD
 #define POSSIBLY_SIMD(x) x##_simd
