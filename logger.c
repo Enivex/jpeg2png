@@ -22,7 +22,6 @@ void logger_start(struct logger *log, FILE *csv_log) {
 void logger_log(struct logger *log, double objective, double prob_dist,
                 double tv, double tv2) {
   if (log->f) {
-    OPENMP(critical(write_log))
     if (fprintf(log->f, "%s,%u,%u,%f,%f,%f,%f\n", log->filename, log->channel,
                 log->iteration, objective, prob_dist, tv, tv2) < 0) {
       die_perror("could not write to csv log");

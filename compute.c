@@ -253,49 +253,47 @@ static double compute_step(unsigned w, unsigned h, unsigned nc,
   float total_alpha = 0.;
 
   double prob_dist = 0.;
-        OPENMP(parallel for schedule(dynamic) reduction(+:total_alpha) reduction(+:prob_dist))
-        for (unsigned c = 0; c < nc; c++) {
-          struct buffer *buffer = &buffers[c];
-          struct channel *channel = &channels[c];
+  for (unsigned c = 0; c < nc; c++) {
+    struct buffer *buffer = &buffers[c];
+    struct channel *channel = &channels[c];
 
-          // initialize gradient
-          for (size_t i = 0; i < (size_t)h * w; i++) {
-            buffer->gradient[i] = 0.;
-          }
+    // initialize gradient
+    for (size_t i = 0; i < (size_t)h * w; i++) {
+      buffer->gradient[i] = 0.;
+    }
 
-          // DCT coefficent distance
-          if (pweight[c] != 0.) {
-            float p_alpha = pweight[c] * 2 * 255 * sqrtf(2);
-            total_alpha += p_alpha;
-            prob_dist += POSSIBLY_SIMD(compute_step_prob)(
-                w, h, p_alpha, channel, buffer->dct, buffer->gradient);
-          }
-        }
+    // DCT coefficent distance
+    if (pweight[c] != 0.) {
+      float p_alpha = pweight[c] * 2 * 255 * sqrtf(2);
+      total_alpha += p_alpha;
+      prob_dist += POSSIBLY_SIMD(compute_step_prob)(
+          w, h, p_alpha, channel, buffer->dct, buffer->gradient);
+    }
+  }
 
-        // TV
-        total_alpha += nc;
-        double tv = POSSIBLY_SIMD(compute_step_tv)(w, h, nc, buffers);
+  // TV
+  total_alpha += nc;
+  double tv = POSSIBLY_SIMD(compute_step_tv)(w, h, nc, buffers);
 
-        // TGV second order
-        double tv2 = 0.;
-        if (weight != 0.) {
-          float alpha = weight / sqrtf(4 / 2);
-          total_alpha += alpha * nc;
-          tv2 = POSSIBLY_SIMD(compute_step_tv2)(w, h, nc, buffers, alpha);
-        }
+  // TGV second order
+  double tv2 = 0.;
+  if (weight != 0.) {
+    float alpha = weight / sqrtf(4 / 2);
+    total_alpha += alpha * nc;
+    tv2 = POSSIBLY_SIMD(compute_step_tv2)(w, h, nc, buffers, alpha);
+  }
 
-        // do step
-        OPENMP(parallel for schedule(dynamic))
-        for (unsigned c = 0; c < nc; c++) {
-          struct buffer *buffer = &buffers[c];
-          compute_do_step(w, h, buffer->samples, buffer->gradient, step_size);
-        }
+  // do step
+  for (unsigned c = 0; c < nc; c++) {
+    struct buffer *buffer = &buffers[c];
+    compute_do_step(w, h, buffer->samples, buffer->gradient, step_size);
+  }
 
-        // log objective values
-        double objective = (tv + tv2 + prob_dist) / total_alpha;
-        logger_log(log, objective, prob_dist, tv, tv2);
+  // log objective values
+  double objective = (tv + tv2 + prob_dist) / total_alpha;
+  logger_log(log, objective, prob_dist, tv, tv2);
 
-        return objective;
+  return objective;
 }
 
 // initialize working buffers
@@ -478,14 +476,12 @@ void compute(unsigned nc, struct channel channels[nc], struct logger *log,
     compute_step(w, h, nc, channels, buffers, radius / sqrtf(1 + iterations),
                  weight, pweight, log);
     // project back onto feasible set
-                OPENMP(parallel for schedule(dynamic))
-                for (unsigned c = 0; c < nc; c++) {
-                  compute_projection(w, h, &buffers[c], &channels[c]);
-                }
-                if (pb) {
-                  OPENMP(critical(progressbar))
-                  progressbar_inc(pb);
-                }
+    for (unsigned c = 0; c < nc; c++) {
+      compute_projection(w, h, &buffers[c], &channels[c]);
+    }
+    if (pb) {
+      progressbar_inc(pb);
+    }
   }
   // return result
   for (unsigned c = 0; c < nc; c++) {

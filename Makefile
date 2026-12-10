@@ -11,7 +11,6 @@ $(foreach var,$(filter-out .% MAKE% SUFFIXES,$(.VARIABLES)),\
 BUILTINS=1
 PRAGMA_FP_CONTRACT=0
 SIMD=1
-OPENMP=1
 DEBUG=0
 PROFILE=0
 SAVE_ASM=0
@@ -46,10 +45,6 @@ endif
 
 ifeq ($(SIMD),1)
 CFLAGS+=-DUSE_SIMD
-endif
-
-ifeq ($(OPENMP),1)
-BFLAGS+=-fopenmp
 endif
 
 ifeq ($(DEBUG),1)

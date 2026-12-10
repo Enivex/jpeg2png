@@ -2,10 +2,6 @@
 #include <stdlib.h>
 #include <stdnoreturn.h>
 #include <string.h>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
-
 #include "gopt/gopt.h"
 
 #include "box.h"
@@ -77,20 +73,8 @@ noreturn static void usage() {
   printf("-s\n"
          "--separate-components\n"
          "\tseparately optimize components\n"
-         "\tthis is faster and makes multithreading more effective\n"
          "\thowever the edges of different components can be different\n"
          "\n");
-  printf(
-      "-t threads\n"
-      "--threads threads\n"
-#ifndef _OPENMP
-      "\t*this version was compiled without support for threads*\n"
-      "\n"
-#endif
-      "\tthreads is a positive integer for the maximum number of threads used\n"
-      "\tequivalent to setting the environment variable OMP_NUM_THREADS\n"
-      "\tdefault: number of CPUs\n"
-      "\n");
   printf("-1\n"
          "--16-bits-png\n"
          "\toutput PNG with 16 bits color depth instead of the usual 8 bits\n"
@@ -145,17 +129,14 @@ void decode_file(const char *infile, const char *outfile,
             iterations[0]);
   } else {
     struct logger log = *plog;
-                OPENMP(parallel for schedule(dynamic) firstprivate(log))
-                for (unsigned i = 0; i < jpeg.nc; i++) {
-                  log.channel = i;
-                  struct channel *channel = &jpeg.channels[i];
-                  compute(1, channel, &log, pb, weights[i], &pweights[i],
-                          iterations[i]);
-                }
-                if (jpeg.nc == 1 && pb) {
-                  OPENMP(critical(progressbar))
-                  progressbar_add(pb, iterations[1] + iterations[2]);
-                }
+    for (unsigned i = 0; i < jpeg.nc; i++) {
+      log.channel = i;
+      struct channel *channel = &jpeg.channels[i];
+      compute(1, channel, &log, pb, weights[i], &pweights[i], iterations[i]);
+    }
+    if (jpeg.nc == 1 && pb) {
+      progressbar_add(pb, iterations[1] + iterations[2]);
+    }
   }
 
   // fixup luma range
@@ -197,7 +178,6 @@ int main(int argc, const char **argv) {
                       gopt_longs("output")),
           gopt_option('f', GOPT_NOARG, gopt_shorts('f'), gopt_longs("force")),
           gopt_option('c', GOPT_ARG, gopt_shorts('c'), gopt_longs("csv-log")),
-          gopt_option('t', GOPT_ARG, gopt_shorts('t'), gopt_longs("threads")),
           gopt_option('q', GOPT_NOARG, gopt_shorts('q'), gopt_longs("quiet")),
           gopt_option('s', GOPT_NOARG, gopt_shorts('s'),
                       gopt_longs("separate-components")),
@@ -265,19 +245,6 @@ int main(int argc, const char **argv) {
     } else {
       die("invalid number of iterations");
     }
-  }
-
-  if (gopt_arg(options, 't', &arg_string)) {
-#ifdef _OPENMP
-    unsigned threads;
-    int n = sscanf(arg_string, "%u", &threads);
-    if (n != 1 || threads == 0) {
-      die("invalid number of threads");
-    }
-    omp_set_num_threads(threads);
-#else
-    die("this version is compiled without support for threads");
-#endif
   }
 
   FILE *csv_log = nullptr;
@@ -364,30 +331,29 @@ int main(int argc, const char **argv) {
   }
 
   // decode each file smoothly
-        OPENMP(parallel for schedule(dynamic) if(nin > 1) firstprivate(log))
-        for (unsigned i = 0; i < nin; i++) {
-          const char *infile = argv[1 + i];
-          const char *outfile = outfiles[i];
-          log.filename = infile;
+  for (unsigned i = 0; i < nin; i++) {
+    const char *infile = argv[1 + i];
+    const char *outfile = outfiles[i];
+    log.filename = infile;
 
-          decode_file(infile, outfile, iterations, weights, pweights, png_bits,
-                      all_together, quiet ? nullptr : &pb, &log);
-        }
+    decode_file(infile, outfile, iterations, weights, pweights, png_bits,
+                all_together, quiet ? nullptr : &pb, &log);
+  }
 
-        // clean up
-        if (!nout) {
-          for (unsigned i = 0; i < nin; i++) {
-            free(outfiles[i]);
-          }
-        }
-        free(outfiles);
+  // clean up
+  if (!nout) {
+    for (unsigned i = 0; i < nin; i++) {
+      free(outfiles[i]);
+    }
+  }
+  free(outfiles);
 
-        if (!quiet) {
-          progressbar_clear(&pb);
-          main_progressbar = nullptr;
-        }
+  if (!quiet) {
+    progressbar_clear(&pb);
+    main_progressbar = nullptr;
+  }
 
-        gopt_free(options);
+  gopt_free(options);
 
         if (csv_log) {
           fclose(csv_log);
