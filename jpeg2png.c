@@ -124,44 +124,44 @@ void decode_file(const char *infile, const char *outfile,
   struct jpeg jpeg;
   read_jpeg(in, &jpeg);
   fclose(in);
-  for (unsigned c = 0; c < jpeg.channels; c++) {
-    struct coef *coef = &jpeg.coefs[c];
-    decode_coefficients(coef);
+  for (unsigned c = 0; c < jpeg.nc; c++) {
+    struct channel *channel = &jpeg.channels[c];
+    decode_coefficients(channel);
   }
-  for (unsigned i = 0; i < jpeg.channels; i++) {
-    struct coef *coef = &jpeg.coefs[i];
-    float *temp = alloc_simd(sizeof(float) * coef->h * coef->w);
+  for (unsigned i = 0; i < jpeg.nc; i++) {
+    struct channel *channel = &jpeg.channels[i];
+    float *samples = alloc_simd(sizeof(float) * channel->h * channel->w);
 
-    unbox(coef->fdata, temp, coef->w, coef->h);
+    unbox(channel->samples, samples, channel->w, channel->h);
+    free_simd(channel->samples);
 
-    free_simd(coef->fdata);
-    coef->fdata = temp;
+    channel->samples = samples;
   }
 
   // smooth
   if (all_together) {
-    plog->channel = jpeg.channels;
-    compute(jpeg.channels, jpeg.coefs, plog, pb, weights[0], pweights,
+    plog->channel = jpeg.nc;
+    compute(jpeg.nc, jpeg.channels, plog, pb, weights[0], pweights,
             iterations[0]);
   } else {
     struct logger log = *plog;
                 OPENMP(parallel for schedule(dynamic) firstprivate(log))
-                for (unsigned i = 0; i < jpeg.channels; i++) {
+                for (unsigned i = 0; i < jpeg.nc; i++) {
                   log.channel = i;
-                  struct coef *coef = &jpeg.coefs[i];
-                  compute(1, coef, &log, pb, weights[i], &pweights[i],
+                  struct channel *channel = &jpeg.channels[i];
+                  compute(1, channel, &log, pb, weights[i], &pweights[i],
                           iterations[i]);
                 }
-                if (jpeg.channels == 1 && pb) {
+                if (jpeg.nc == 1 && pb) {
                   OPENMP(critical(progressbar))
                   progressbar_add(pb, iterations[1] + iterations[2]);
                 }
   }
 
   // fixup luma range
-  struct coef *coef = &jpeg.coefs[0];
-  for (size_t i = 0; i < (size_t)coef->h * coef->w; i++) {
-    coef->fdata[i] += 128.;
+  struct channel *luma = &jpeg.channels[0];
+  for (size_t i = 0; i < (size_t)luma->h * luma->w; i++) {
+    luma->samples[i] += 128.;
   }
 
   // write png
@@ -169,15 +169,15 @@ void decode_file(const char *infile, const char *outfile,
   if (!out) {
     die_perror("could not open output file `%s`", outfile);
   }
-  write_png(out, jpeg.w, jpeg.h, png_bits, jpeg.channels, &jpeg.coefs[0],
-            jpeg.channels == 3 ? &jpeg.coefs[1] : nullptr,
-            jpeg.channels == 3 ? &jpeg.coefs[2] : nullptr);
+  write_png(out, jpeg.w, jpeg.h, png_bits, jpeg.nc, luma,
+            jpeg.nc == 3 ? &jpeg.channels[1] : nullptr,
+            jpeg.nc == 3 ? &jpeg.channels[2] : nullptr);
   fclose(out);
 
   // clean up
-  for (unsigned i = 0; i < jpeg.channels; i++) {
-    free_simd(jpeg.coefs[i].fdata);
-    free(jpeg.coefs[i].data);
+  for (unsigned i = 0; i < jpeg.nc; i++) {
+    free_simd(jpeg.channels[i].samples);
+    free(jpeg.channels[i].qdct);
   }
 }
 

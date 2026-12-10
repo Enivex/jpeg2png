@@ -16,16 +16,15 @@ static float clamp(float x) { return CLAMP(x, 0.f, 255.f); }
 static unsigned uroundf(float x) { return (unsigned)(x + 0.5f); }
 
 // write image to PNG file
-void write_png(FILE *out, unsigned w, unsigned h, unsigned bits,
-               unsigned channels, struct coef *y, struct coef *cb,
-               struct coef *cr) {
+void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
+               struct channel *y, struct channel *cb, struct channel *cr) {
   // initialize png
   ASSUME(bits == 8 || bits == 16);
-  ASSUME(channels == 1 || channels == 3);
+  ASSUME(nc == 1 || nc == 3);
 
   unsigned bytes = bits / 8;
 
-  int color_type = channels == 1 ? PNG_COLOR_TYPE_GRAY : PNG_COLOR_TYPE_RGB;
+  int color_type = nc == 1 ? PNG_COLOR_TYPE_GRAY : PNG_COLOR_TYPE_RGB;
 
   png_struct *png_ptr =
       png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
@@ -45,7 +44,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits,
                PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
   png_write_info(png_ptr, info_ptr);
 
-  png_byte *image_data = malloc(sizeof(png_byte) * h * w * channels * bytes);
+  png_byte *image_data = malloc(sizeof(png_byte) * h * w * nc * bytes);
   if (!image_data) {
     die("could not allocate image data");
   }
@@ -66,34 +65,34 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits,
   // write png lines
   for (unsigned i = 0; i < h; i++) {
     for (unsigned j = 0; j < w; j++) {
-      float yi = *p(y->fdata, j, i, y->w, y->h);
+      float yi = *p(y->samples, j, i, y->w, y->h);
 
       unsigned r;
       unsigned g = 0;
       unsigned b = 0;
 
-      if (channels == 1) {
+      if (nc == 1) {
         r = uroundf(clamp(yi) * bitfactor);
       } else {
-        float cbi = *p(cb->fdata, j, i, cb->w, cb->h);
-        float cri = *p(cr->fdata, j, i, cr->w, cr->h);
+        float cbi = *p(cb->samples, j, i, cb->w, cb->h);
+        float cri = *p(cr->samples, j, i, cr->w, cr->h);
         r = uroundf(clamp(yi + Cr * cri) * bitfactor);
         g = uroundf(clamp(yi - Cgb * cbi - Cgr * cri) * bitfactor);
         b = uroundf(clamp(yi + Cb * cbi) * bitfactor);
       }
 
       // write to png line
-      png_byte *here = &image_data[((size_t)i * w + j) * channels * bytes];
+      png_byte *here = &image_data[((size_t)i * w + j) * nc * bytes];
       if (bits == 8) {
         here[0] = r & 0xFF;
-        if (channels == 3) {
+        if (nc == 3) {
           here[1] = g & 0xFF;
           here[2] = b & 0xFF;
         }
       } else {
         here[0] = (r >> 8) & 0xFF;
         here[1] = r & 0xFF;
-        if (channels == 3) {
+        if (nc == 3) {
           here[2] = (g >> 8) & 0xFF;
           here[3] = g & 0xFF;
           here[4] = (b >> 8) & 0xFF;
@@ -109,7 +108,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits,
     die("allocation failure");
   }
   for (unsigned i = 0; i < h; i++) {
-    rows[i] = &image_data[(size_t)i * w * channels * bytes];
+    rows[i] = &image_data[(size_t)i * w * nc * bytes];
   }
   // write
   png_write_image(png_ptr, rows);

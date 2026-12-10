@@ -38,7 +38,7 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
   if (d.num_components != 1 && d.num_components != 3) {
     die("only grayscale and 3 component jpegs are supported");
   }
-  jpeg->channels = d.num_components;
+  jpeg->nc = d.num_components;
 
   for (int c = 0; c < d.num_components; c++) {
     unsigned i = d.comp_info[c].quant_tbl_no;
@@ -54,39 +54,46 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
         die("invalid quantization table");
       }
     }
-    memcpy(&(jpeg->coefs[c].quant_table), t->quantval, sizeof(uint16_t) * 64);
+    memcpy(&(jpeg->channels[c].qtable), t->quantval, sizeof(uint16_t) * 64);
   }
 
-  jvirt_barray_ptr *coefs = jpeg_read_coefficients(&d);
+  jvirt_barray_ptr *raw_qdct = jpeg_read_coefficients(&d);
   for (int c = 0; c < d.num_components; c++) {
     jpeg_component_info *i = &d.comp_info[c];
+
     unsigned h = i->height_in_blocks * 8;
     unsigned w = i->width_in_blocks * 8;
-    struct coef *coef = &jpeg->coefs[c];
-    coef->w = w;
-    coef->h = h;
-    coef->w_samp = d.max_h_samp_factor / i->h_samp_factor;
-    coef->h_samp = d.max_v_samp_factor / i->v_samp_factor;
-    if (coef->h / 8 != updiv(updiv(jpeg->h, coef->h_samp), 8)) {
-      die("jpeg invalid coef h size");
+
+    struct channel *channel = &jpeg->channels[c];
+
+    channel->w = w;
+    channel->h = h;
+    channel->sub_x = d.max_h_samp_factor / i->h_samp_factor;
+    channel->sub_y = d.max_v_samp_factor / i->v_samp_factor;
+
+    if (channel->h / 8 != updiv(updiv(jpeg->h, channel->sub_y), 8)) {
+      die("jpeg invalid channel y size");
     }
-    if (coef->w / 8 != updiv(updiv(jpeg->w, coef->w_samp), 8)) {
-      die("jpeg invalid coef w size");
+    if (channel->w / 8 != updiv(updiv(jpeg->w, channel->sub_x), 8)) {
+      die("jpeg invalid channel x size");
     }
-    if (SIZE_MAX / coef->h / coef->w / coef->h_samp / coef->w_samp < 6) {
+    if (SIZE_MAX / channel->h / channel->w / channel->sub_y / channel->sub_x <
+        6) {
       die("jpeg is too big to fit in memory");
     }
-    int16_t *data = malloc(sizeof(*data) * h * w);
-    if (!data) {
-      die("could not allocate memory for coefs");
+    int16_t *qdct = malloc(sizeof(*qdct) * h * w);
+    if (!qdct) {
+      die("could not allocate memory for quantized dct coefficients");
     }
-    coef->data = data;
+
+    channel->qdct = qdct;
+
     for (unsigned y = 0; y < h / 8; y++) {
       JBLOCKARRAY b =
-          d.mem->access_virt_barray((void *)&d, coefs[c], y, 1, false);
+          d.mem->access_virt_barray((void *)&d, raw_qdct[c], y, 1, false);
       for (unsigned x = 0; x < w / 8; x++) {
-        memcpy(data, b[0][x], 64 * sizeof(int16_t));
-        data += 64;
+        memcpy(qdct, b[0][x], 64 * sizeof(int16_t));
+        qdct += 64;
       }
     }
   }
@@ -94,13 +101,14 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
 }
 
 // decode DCT coefficients into image data
-void decode_coefficients(struct coef *coef) {
-  coef->fdata = alloc_simd(sizeof(float) * coef->h * coef->w);
-  unsigned blocks = (coef->h / 8) * (coef->w / 8);
+void decode_coefficients(struct channel *channel) {
+  channel->samples = alloc_simd(sizeof(float) * channel->h * channel->w);
+  unsigned blocks = (channel->h / 8) * (channel->w / 8);
   for (unsigned i = 0; i < blocks; i++) {
     for (unsigned j = 0; j < 64; j++) {
-      coef->fdata[i * 64 + j] = coef->data[i * 64 + j] * coef->quant_table[j];
+      channel->samples[i * 64 + j] =
+          channel->qdct[i * 64 + j] * channel->qtable[j];
     }
-    idct8x8s(&(coef->fdata[i * 64]));
+    idct8x8s(&(channel->samples[i * 64]));
   }
 }

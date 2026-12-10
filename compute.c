@@ -19,52 +19,46 @@ static_assert(FLT_EVAL_METHOD == 0,
 #endif
 
 // working buffers for each component
-struct aux {
-  // DCT coefficients for step_prob
-  float *cos;
-  // gradient (derivative) of the objective function
-  float *obj_gradient;
-  // temp[0] = pixel differences in x direction
-  // temp[1] = pixel differences in y direction
-  // also used differently in compute_projection
-  float *temp[2];
-  // image data
-  float *fdata;
-  // previous step image data for FISTA
-  float *fista;
+struct buffer {
+  float *dct;          // Unquantized DCT coefficients
+  float *gradient;     // Gradient of the objective function
+  float *delta[2];     // Forward differences in x and y directions. Used for
+                       // something else in compute_projection
+  float *samples;      // Unquantized samples
+  float *prev_samples; // Unquantized samples from the previous iteration
 };
 
 // compute objective gradient for the distance of DCT coefficients from normal
-// decoding N.B. destroys cos
+// decoding N.B. destroys dct
 POSSIBLY_UNUSED static double compute_step_prob_c(unsigned w, unsigned h,
                                                   float alpha,
-                                                  struct coef *coef, float *cos,
-                                                  float *obj_gradient) {
+                                                  struct channel *channel,
+                                                  float *dct, float *gradient) {
   double prob_dist = 0.;
-  unsigned block_w = coef->w / 8;
-  unsigned block_h = coef->h / 8;
+  unsigned block_w = channel->w / 8;
+  unsigned block_h = channel->h / 8;
   for (unsigned block_y = 0; block_y < block_h; block_y++) {
     for (unsigned block_x = 0; block_x < block_w; block_x++) {
       unsigned i = block_y * block_w + block_x;
-      float *cosb = &cos[i * 64];
+      float *dctb = &dct[i * 64];
       for (unsigned j = 0; j < 64; j++) {
-        cosb[j] -= (float)coef->data[i * 64 + j] * coef->quant_table[j];
+        dctb[j] -= (float)channel->qdct[i * 64 + j] * channel->qtable[j];
         prob_dist +=
-            0.5 * sqf(cosb[j] / coef->quant_table[j]); // objective function
-        cosb[j] = cosb[j] / sqf((float)coef->quant_table[j]); // derivative
+            0.5 * sqf(dctb[j] / channel->qtable[j]); // objective function
+        dctb[j] = dctb[j] / sqf((float)channel->qtable[j]); // derivative
       }
-      idct8x8s(cosb);
+      idct8x8s(dctb);
       // unbox and possibly upsample derivative
       for (unsigned in_y = 0; in_y < 8; in_y++) {
         for (unsigned in_x = 0; in_x < 8; in_x++) {
           unsigned j = in_y * 8 + in_x;
           unsigned cx = block_x * 8 + in_x;
           unsigned cy = block_y * 8 + in_y;
-          for (unsigned sy = 0; sy < coef->h_samp; sy++) {
-            for (unsigned sx = 0; sx < coef->w_samp; sx++) {
-              unsigned y = cy * coef->h_samp + sy;
-              unsigned x = cx * coef->w_samp + sx;
-              *p(obj_gradient, x, y, w, h) += alpha * cosb[j];
+          for (unsigned sy = 0; sy < channel->sub_y; sy++) {
+            for (unsigned sx = 0; sx < channel->sub_x; sx++) {
+              unsigned y = cy * channel->sub_y + sy;
+              unsigned x = cx * channel->sub_x + sx;
+              *p(gradient, x, y, w, h) += alpha * dctb[j];
             }
           }
         }
@@ -75,139 +69,139 @@ POSSIBLY_UNUSED static double compute_step_prob_c(unsigned w, unsigned h,
 }
 
 // compute objective gradient for TV for one pixel
-static void compute_step_tv_inner_c(unsigned w, unsigned h, unsigned channels,
-                                    struct aux auxs[channels], unsigned x,
+static void compute_step_tv_inner_c(unsigned w, unsigned h, unsigned nc,
+                                    struct buffer buffers[nc], unsigned x,
                                     unsigned y, double *tv) {
   float g_xs[3] = {0};
   float g_ys[3] = {0};
-  for (unsigned c = 0; c < channels; c++) {
-    struct aux *aux = &auxs[c];
+  for (unsigned c = 0; c < nc; c++) {
+    struct buffer *buffer = &buffers[c];
     // forward difference x
-    g_xs[c] = x >= w - 1
-                  ? 0.
-                  : *p(aux->fdata, x + 1, y, w, h) - *p(aux->fdata, x, y, w, h);
+    g_xs[c] = x >= w - 1 ? 0.
+                         : *p(buffer->samples, x + 1, y, w, h) -
+                               *p(buffer->samples, x, y, w, h);
     // forward difference y
-    g_ys[c] = y >= h - 1
-                  ? 0.
-                  : *p(aux->fdata, x, y + 1, w, h) - *p(aux->fdata, x, y, w, h);
+    g_ys[c] = y >= h - 1 ? 0.
+                         : *p(buffer->samples, x, y + 1, w, h) -
+                               *p(buffer->samples, x, y, w, h);
   }
   // norm
   float g_norm = 0.;
-  for (unsigned c = 0; c < channels; c++) {
+  for (unsigned c = 0; c < nc; c++) {
     g_norm += sqf(g_xs[c]);
     g_norm += sqf(g_ys[c]);
   }
   g_norm = sqrtf(g_norm);
-  float alpha = 1. / sqrtf(channels);
+  float alpha = 1. / sqrtf(nc);
   *tv += alpha * g_norm; // objective function
   // compute derivatives (see notes)
-  for (unsigned c = 0; c < channels; c++) {
+  for (unsigned c = 0; c < nc; c++) {
     float g_x = g_xs[c];
     float g_y = g_ys[c];
-    struct aux *aux = &auxs[c];
+    struct buffer *buffer = &buffers[c];
     if (g_norm != 0) {
-      *p(aux->obj_gradient, x, y, w, h) += alpha * -(g_x + g_y) / g_norm;
+      *p(buffer->gradient, x, y, w, h) += alpha * -(g_x + g_y) / g_norm;
       if (x < w - 1) {
-        *p(aux->obj_gradient, x + 1, y, w, h) += alpha * g_x / g_norm;
+        *p(buffer->gradient, x + 1, y, w, h) += alpha * g_x / g_norm;
       }
       if (y < h - 1) {
-        *p(aux->obj_gradient, x, y + 1, w, h) += alpha * g_y / g_norm;
+        *p(buffer->gradient, x, y + 1, w, h) += alpha * g_y / g_norm;
       }
     }
   }
   // store for use in tv2
-  for (unsigned c = 0; c < channels; c++) {
-    struct aux *aux = &auxs[c];
-    *p(aux->temp[0], x, y, w, h) = g_xs[c];
-    *p(aux->temp[1], x, y, w, h) = g_ys[c];
+  for (unsigned c = 0; c < nc; c++) {
+    struct buffer *buffer = &buffers[c];
+    *p(buffer->delta[0], x, y, w, h) = g_xs[c];
+    *p(buffer->delta[1], x, y, w, h) = g_ys[c];
   }
 }
 
 // compute objective gradient for TV
-static double compute_step_tv_c(unsigned w, unsigned h, unsigned channels,
-                                struct aux auxs[channels]) {
+static double compute_step_tv_c(unsigned w, unsigned h, unsigned nc,
+                                struct buffer buffers[nc]) {
   double tv = 0.;
-  ASSUME(channels <= 3);
+  ASSUME(nc <= 3);
   for (unsigned y = 0; y < h; y++) {
     for (unsigned x = 0; x < w; x++) {
-      compute_step_tv_inner_c(w, h, channels, auxs, x, y, &tv);
+      compute_step_tv_inner_c(w, h, nc, buffers, x, y, &tv);
     }
   }
   return tv;
 }
 
 // compute objective gradient for second order TGV for one pixel
-static void compute_step_tv2_inner_c(unsigned w, unsigned h, unsigned channels,
-                                     struct aux auxs[channels], float alpha,
+static void compute_step_tv2_inner_c(unsigned w, unsigned h, unsigned nc,
+                                     struct buffer buffers[nc], float alpha,
                                      unsigned x, unsigned y, double *tv2) {
   float g_xxs[3] = {0};
   float g_xy_syms[3] = {0};
   float g_yys[3] = {0};
 
-  for (unsigned c = 0; c < channels; c++) {
-    struct aux *aux = &auxs[c];
+  for (unsigned c = 0; c < nc; c++) {
+    struct buffer *buffer = &buffers[c];
 
     // backward difference x
     g_xxs[c] = x <= 0 ? 0.
-                      : *p(aux->temp[0], x, y, w, h) -
-                            *p(aux->temp[0], x - 1, y, w, h);
+                      : *p(buffer->delta[0], x, y, w, h) -
+                            *p(buffer->delta[0], x - 1, y, w, h);
     // backward difference x
     float g_yx = x <= 0 ? 0.
-                        : *p(aux->temp[1], x, y, w, h) -
-                              *p(aux->temp[1], x - 1, y, w, h);
+                        : *p(buffer->delta[1], x, y, w, h) -
+                              *p(buffer->delta[1], x - 1, y, w, h);
     // backward difference y
     float g_xy = y <= 0 ? 0.
-                        : *p(aux->temp[0], x, y, w, h) -
-                              *p(aux->temp[0], x, y - 1, w, h);
+                        : *p(buffer->delta[0], x, y, w, h) -
+                              *p(buffer->delta[0], x, y - 1, w, h);
     // backward difference y
     g_yys[c] = y <= 0 ? 0.
-                      : *p(aux->temp[1], x, y, w, h) -
-                            *p(aux->temp[1], x, y - 1, w, h);
+                      : *p(buffer->delta[1], x, y, w, h) -
+                            *p(buffer->delta[1], x, y - 1, w, h);
     // symmetrize
     g_xy_syms[c] = (g_xy + g_yx) / 2.;
   }
   // norm
   float g2_norm = 0.;
-  for (unsigned c = 0; c < channels; c++) {
+  for (unsigned c = 0; c < nc; c++) {
     g2_norm += sqf(g_xxs[c]) + 2 * sqf(g_xy_syms[c]) + sqf(g_yys[c]);
   }
   g2_norm = sqrtf(g2_norm);
 
-  alpha = alpha * 1. / sqrtf(channels);
+  alpha = alpha * 1. / sqrtf(nc);
   *tv2 += alpha * g2_norm; // objective function
 
   // compute derivatives (see notes)
   if (g2_norm != 0.) {
-    for (unsigned c = 0; c < channels; c++) {
+    for (unsigned c = 0; c < nc; c++) {
       float g_xx = g_xxs[c];
       float g_yy = g_yys[c];
       float g_xy_sym = g_xy_syms[c];
-      struct aux *aux = &auxs[c];
+      struct buffer *buffer = &buffers[c];
 
-      *p(aux->obj_gradient, x, y, w, h) +=
+      *p(buffer->gradient, x, y, w, h) +=
           alpha * (-(2 * g_xx + 2 * g_xy_sym + 2 * g_yy) / g2_norm);
       if (x > 0) {
-        *p(aux->obj_gradient, x - 1, y, w, h) +=
+        *p(buffer->gradient, x - 1, y, w, h) +=
             alpha * ((g_xy_sym + g_xx) / g2_norm);
       }
       if (x < w - 1) {
-        *p(aux->obj_gradient, x + 1, y, w, h) +=
+        *p(buffer->gradient, x + 1, y, w, h) +=
             alpha * ((g_xy_sym + g_xx) / g2_norm);
       }
       if (y > 0) {
-        *p(aux->obj_gradient, x, y - 1, w, h) +=
+        *p(buffer->gradient, x, y - 1, w, h) +=
             alpha * ((g_yy + g_xy_sym) / g2_norm);
       }
       if (y < h - 1) {
-        *p(aux->obj_gradient, x, y + 1, w, h) +=
+        *p(buffer->gradient, x, y + 1, w, h) +=
             alpha * ((g_yy + g_xy_sym) / g2_norm);
       }
       if (x < w - 1 && y > 0) {
-        *p(aux->obj_gradient, x + 1, y - 1, w, h) +=
+        *p(buffer->gradient, x + 1, y - 1, w, h) +=
             alpha * ((-g_xy_sym) / g2_norm);
       }
       if (x > 0 && y < h - 1) {
-        *p(aux->obj_gradient, x - 1, y + 1, w, h) +=
+        *p(buffer->gradient, x - 1, y + 1, w, h) +=
             alpha * ((-g_xy_sym) / g2_norm);
       }
     }
@@ -215,12 +209,12 @@ static void compute_step_tv2_inner_c(unsigned w, unsigned h, unsigned channels,
 }
 
 // compute objective gradient for second order TGV
-static double compute_step_tv2_c(unsigned w, unsigned h, unsigned channels,
-                                 struct aux auxs[channels], float alpha) {
+static double compute_step_tv2_c(unsigned w, unsigned h, unsigned nc,
+                                 struct buffer buffers[nc], float alpha) {
   double tv2 = 0.;
   for (unsigned y = 0; y < h; y++) {
     for (unsigned x = 0; x < w; x++) {
-      compute_step_tv2_inner_c(w, h, channels, auxs, alpha, x, y, &tv2);
+      compute_step_tv2_inner_c(w, h, nc, buffers, alpha, x, y, &tv2);
     }
   }
   return tv2;
@@ -237,11 +231,11 @@ static double compute_norm(unsigned w, unsigned h, float *data) {
 
 // make step in the direction of the objective gradient with distance step_size
 static void compute_do_step(unsigned w, unsigned h, float *fdata,
-                            float *obj_gradient, float step_size) {
-  float norm = compute_norm(w, h, obj_gradient);
+                            float *gradient, float step_size) {
+  float norm = compute_norm(w, h, gradient);
   if (norm != 0.) {
     for (size_t i = 0; i < (size_t)h * w; i++) {
-      fdata[i] = fdata[i] - step_size * (obj_gradient[i] / norm);
+      fdata[i] = fdata[i] - step_size * (gradient[i] / norm);
     }
   }
 }
@@ -251,22 +245,22 @@ static void compute_do_step(unsigned w, unsigned h, float *fdata,
 #endif
 
 // compute objective gradient and make step
-static double compute_step(unsigned w, unsigned h, unsigned channels,
-                           struct coef coefs[channels],
-                           struct aux auxs[channels], float step_size,
-                           float weight, float pweight[channels],
+static double compute_step(unsigned w, unsigned h, unsigned nc,
+                           struct channel channels[nc],
+                           struct buffer buffers[nc], float step_size,
+                           float weight, float pweight[nc],
                            struct logger *log) {
   float total_alpha = 0.;
 
   double prob_dist = 0.;
         OPENMP(parallel for schedule(dynamic) reduction(+:total_alpha) reduction(+:prob_dist))
-        for (unsigned c = 0; c < channels; c++) {
-          struct aux *aux = &auxs[c];
-          struct coef *coef = &coefs[c];
+        for (unsigned c = 0; c < nc; c++) {
+          struct buffer *buffer = &buffers[c];
+          struct channel *channel = &channels[c];
 
           // initialize gradient
           for (size_t i = 0; i < (size_t)h * w; i++) {
-            aux->obj_gradient[i] = 0.;
+            buffer->gradient[i] = 0.;
           }
 
           // DCT coefficent distance
@@ -274,27 +268,27 @@ static double compute_step(unsigned w, unsigned h, unsigned channels,
             float p_alpha = pweight[c] * 2 * 255 * sqrtf(2);
             total_alpha += p_alpha;
             prob_dist += POSSIBLY_SIMD(compute_step_prob)(
-                w, h, p_alpha, coef, aux->cos, aux->obj_gradient);
+                w, h, p_alpha, channel, buffer->dct, buffer->gradient);
           }
         }
 
         // TV
-        total_alpha += channels;
-        double tv = POSSIBLY_SIMD(compute_step_tv)(w, h, channels, auxs);
+        total_alpha += nc;
+        double tv = POSSIBLY_SIMD(compute_step_tv)(w, h, nc, buffers);
 
         // TGV second order
         double tv2 = 0.;
         if (weight != 0.) {
           float alpha = weight / sqrtf(4 / 2);
-          total_alpha += alpha * channels;
-          tv2 = POSSIBLY_SIMD(compute_step_tv2)(w, h, channels, auxs, alpha);
+          total_alpha += alpha * nc;
+          tv2 = POSSIBLY_SIMD(compute_step_tv2)(w, h, nc, buffers, alpha);
         }
 
         // do step
         OPENMP(parallel for schedule(dynamic))
-        for (unsigned c = 0; c < channels; c++) {
-          struct aux *aux = &auxs[c];
-          compute_do_step(w, h, aux->fdata, aux->obj_gradient, step_size);
+        for (unsigned c = 0; c < nc; c++) {
+          struct buffer *buffer = &buffers[c];
+          compute_do_step(w, h, buffer->samples, buffer->gradient, step_size);
         }
 
         // log objective values
@@ -305,98 +299,99 @@ static double compute_step(unsigned w, unsigned h, unsigned channels,
 }
 
 // initialize working buffers
-static void aux_init(unsigned w, unsigned h, struct coef *coef,
-                     struct aux *aux) {
-  float *cos = alloc_simd(sizeof(float) * coef->h * coef->w);
-  unsigned blocks = (coef->h / 8) * (coef->w / 8);
+static void buffer_init(unsigned w, unsigned h, struct channel *channel,
+                        struct buffer *buffer) {
+  float *dct = alloc_simd(sizeof(float) * channel->h * channel->w);
+  unsigned blocks = (channel->h / 8) * (channel->w / 8);
   for (unsigned i = 0; i < blocks; i++) {
     for (unsigned j = 0; j < 64; j++) {
-      cos[i * 64 + j] = coef->data[i * 64 + j] * coef->quant_table[j];
+      dct[i * 64 + j] = channel->qdct[i * 64 + j] * channel->qtable[j];
     }
   }
-  aux->cos = cos;
+  buffer->dct = dct;
 
   for (unsigned i = 0; i < 2; i++) {
     float *t = alloc_simd(sizeof(float) * h * w);
-    aux->temp[i] = t;
+    buffer->delta[i] = t;
   }
-  float *obj_gradient = alloc_simd(sizeof(float) * h * w);
-  aux->obj_gradient = obj_gradient;
+  float *gradient = alloc_simd(sizeof(float) * h * w);
+  buffer->gradient = gradient;
 
-  float *fdata = alloc_simd(sizeof(float) * h * w);
+  float *samples = alloc_simd(sizeof(float) * h * w);
   for (unsigned y = 0; y < h; y++) {
     for (unsigned x = 0; x < w; x++) {
-      unsigned cy = MIN(y / coef->h_samp, coef->h - 1);
-      unsigned cx = MIN(x / coef->w_samp, coef->w - 1);
-      *p(fdata, x, y, w, h) = *p(coef->fdata, cx, cy, coef->w, coef->h);
+      unsigned cy = MIN(y / channel->sub_y, channel->h - 1);
+      unsigned cx = MIN(x / channel->sub_x, channel->w - 1);
+      *p(samples, x, y, w, h) =
+          *p(channel->samples, cx, cy, channel->w, channel->h);
     }
   }
-  aux->fdata = fdata;
-  free_simd(coef->fdata);
-  coef->fdata = nullptr;
+  buffer->samples = samples;
+  free_simd(channel->samples);
+  channel->samples = nullptr;
 
-  float *fista = alloc_simd(sizeof(float) * h * w);
-  memcpy(fista, fdata, sizeof(float) * h * w);
-  aux->fista = fista;
+  float *prev_samples = alloc_simd(sizeof(float) * h * w);
+  memcpy(prev_samples, samples, sizeof(float) * h * w);
+  buffer->prev_samples = prev_samples;
 }
 
-// destroy working buffers, except the fdata that is returned
-static void aux_destroy(struct aux *aux) {
-  free_simd(aux->cos);
+// destroy working buffers, except the samples that are returned
+static void buffer_destroy(struct buffer *buffer) {
+  free_simd(buffer->dct);
   for (unsigned i = 0; i < 2; i++) {
-    free_simd(aux->temp[i]);
+    free_simd(buffer->delta[i]);
   }
-  free_simd(aux->obj_gradient);
-  free_simd(aux->fista);
+  free_simd(buffer->gradient);
+  free_simd(buffer->prev_samples);
 }
 
 // clamp the DCT values to interval that quantizes to our jpg
-POSSIBLY_UNUSED static void clamp_dct_c(struct coef *coef, float *boxed,
+POSSIBLY_UNUSED static void clamp_dct_c(struct channel *channel, float *boxed,
                                         unsigned blocks) {
   for (unsigned i = 0; i < blocks; i++) {
     for (unsigned j = 0; j < 64; j++) {
-      float min = (coef->data[i * 64 + j] - 0.5f) * coef->quant_table[j];
-      float max = (coef->data[i * 64 + j] + 0.5f) * coef->quant_table[j];
+      float min = (channel->qdct[i * 64 + j] - 0.5f) * channel->qtable[j];
+      float max = (channel->qdct[i * 64 + j] + 0.5f) * channel->qtable[j];
       boxed[i * 64 + j] = CLAMP(boxed[i * 64 + j], min, max);
     }
   }
 }
 
 // compute projection of data onto the feasible set defined by our jpg
-static void compute_projection(unsigned w, unsigned h, struct aux *aux,
-                               struct coef *coef) {
-  unsigned blocks = (coef->h / 8) * (coef->w / 8);
+static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
+                               struct channel *channel) {
+  unsigned blocks = (channel->h / 8) * (channel->w / 8);
   float *subsampled;
-  float *boxed = aux->temp[0];
-  bool resample = !(coef->w == w && coef->h == h);
+  float *boxed = buffer->delta[0];
+  bool resample = !(channel->w == w && channel->h == h);
 
   if (resample) {
-    subsampled = aux->temp[1];
+    subsampled = buffer->delta[1];
   } else {
-    subsampled = aux->fdata;
+    subsampled = buffer->samples;
   }
 
   // downsample and keep the difference
   // more formally, decompose each subsampling block in the direction of our
   // subsampling vector (a vector of ones)
   if (resample) {
-    for (unsigned cy = 0; cy < coef->h; cy++) {
-      for (unsigned cx = 0; cx < coef->w; cx++) {
+    for (unsigned cy = 0; cy < channel->h; cy++) {
+      for (unsigned cx = 0; cx < channel->w; cx++) {
         float mean = 0.;
-        for (unsigned sy = 0; sy < coef->h_samp; sy++) {
-          for (unsigned sx = 0; sx < coef->w_samp; sx++) {
-            unsigned y = cy * coef->h_samp + sy;
-            unsigned x = cx * coef->w_samp + sx;
-            mean += *p(aux->fdata, x, y, w, h);
+        for (unsigned sy = 0; sy < channel->sub_y; sy++) {
+          for (unsigned sx = 0; sx < channel->sub_x; sx++) {
+            unsigned y = cy * channel->sub_y + sy;
+            unsigned x = cx * channel->sub_x + sx;
+            mean += *p(buffer->samples, x, y, w, h);
           }
         }
-        mean /= coef->w_samp * coef->h_samp;
-        *p(subsampled, cx, cy, coef->w, coef->h) = mean;
-        for (unsigned sy = 0; sy < coef->h_samp; sy++) {
-          for (unsigned sx = 0; sx < coef->w_samp; sx++) {
-            unsigned y = cy * coef->h_samp + sy;
-            unsigned x = cx * coef->w_samp + sx;
-            *p(aux->fdata, x, y, w, h) -= mean;
+        mean /= channel->sub_x * channel->sub_y;
+        *p(subsampled, cx, cy, channel->w, channel->h) = mean;
+        for (unsigned sy = 0; sy < channel->sub_y; sy++) {
+          for (unsigned sx = 0; sx < channel->sub_x; sx++) {
+            unsigned y = cy * channel->sub_y + sy;
+            unsigned x = cx * channel->sub_x + sx;
+            *p(buffer->samples, x, y, w, h) -= mean;
           }
         }
       }
@@ -404,34 +399,34 @@ static void compute_projection(unsigned w, unsigned h, struct aux *aux,
   }
 
   // project onto our DCT box
-  box(subsampled, boxed, coef->w, coef->h);
+  box(subsampled, boxed, channel->w, channel->h);
 
   for (unsigned i = 0; i < blocks; i++) {
     dct8x8s(&boxed[i * 64]);
   }
 
-  POSSIBLY_SIMD(clamp_dct)(coef, boxed, blocks);
+  POSSIBLY_SIMD(clamp_dct)(channel, boxed, blocks);
 
-  memcpy(aux->cos, boxed,
-         coef->w * coef->h *
+  memcpy(buffer->dct, boxed,
+         channel->w * channel->h *
              sizeof(float)); // save a copy of the DCT values for step_prob
 
   for (unsigned i = 0; i < blocks; i++) {
     idct8x8s(&boxed[i * 64]);
   }
 
-  unbox(boxed, subsampled, coef->w, coef->h);
+  unbox(boxed, subsampled, channel->w, channel->h);
 
   // add back the difference (orthogonal to our subsampling vector)
   if (resample) {
-    for (unsigned cy = 0; cy < coef->h; cy++) {
-      for (unsigned cx = 0; cx < coef->w; cx++) {
-        float mean = *p(subsampled, cx, cy, coef->w, coef->h);
-        for (unsigned sy = 0; sy < coef->h_samp; sy++) {
-          for (unsigned sx = 0; sx < coef->w_samp; sx++) {
-            unsigned y = cy * coef->h_samp + sy;
-            unsigned x = cx * coef->w_samp + sx;
-            *p(aux->fdata, x, y, w, h) += mean;
+    for (unsigned cy = 0; cy < channel->h; cy++) {
+      for (unsigned cx = 0; cx < channel->w; cx++) {
+        float mean = *p(subsampled, cx, cy, channel->w, channel->h);
+        for (unsigned sy = 0; sy < channel->sub_y; sy++) {
+          for (unsigned sx = 0; sx < channel->sub_x; sx++) {
+            unsigned y = cy * channel->sub_y + sy;
+            unsigned x = cx * channel->sub_x + sx;
+            *p(buffer->samples, x, y, w, h) += mean;
           }
         }
       }
@@ -440,7 +435,7 @@ static void compute_projection(unsigned w, unsigned h, struct aux *aux,
 }
 
 // subgradient method with iteration steps
-void compute(unsigned nc, struct coef coefs[nc], struct logger *log,
+void compute(unsigned nc, struct channel channels[nc], struct logger *log,
              struct progressbar *pb, float weight, float pweight[nc],
              unsigned iterations) {
   assert(FLT_ROUNDS == 1);
@@ -448,16 +443,16 @@ void compute(unsigned nc, struct coef coefs[nc], struct logger *log,
   unsigned h = 0;
   unsigned w = 0;
   for (unsigned c = 0; c < nc; c++) {
-    struct coef *coef = &coefs[c];
-    w = MAX(w, coef->w * coef->w_samp);
-    h = MAX(h, coef->h * coef->h_samp);
+    struct channel *channel = &channels[c];
+    w = MAX(w, channel->w * channel->sub_x);
+    h = MAX(h, channel->h * channel->sub_y);
   }
   ASSUME(w % 8 == 0);
   ASSUME(h % 8 == 0);
   // working buffers per channel
-  struct aux *auxs = malloc(sizeof(*auxs) * nc);
+  struct buffer *buffers = malloc(sizeof(*buffers) * nc);
   for (unsigned c = 0; c < nc; c++) {
-    aux_init(w, h, &coefs[c], &auxs[c]);
+    buffer_init(w, h, &channels[c], &buffers[c]);
   }
 
   float radius = sqrtf((float)h * (float)w) / 2; // radius of [-0.5, 0.5]^(h*w)
@@ -469,22 +464,23 @@ void compute(unsigned nc, struct coef coefs[nc], struct logger *log,
     float tnext = (1 + sqrtf(1 + 4 * sqf(t))) / 2;
     float factor = (t - 1) / tnext;
     for (unsigned c = 0; c < nc; c++) {
-      struct aux *aux = &auxs[c];
+      struct buffer *buffer = &buffers[c];
       for (size_t j = 0; j < (size_t)h * w; j++) {
-        aux->fista[j] =
-            aux->fdata[j] + factor * (aux->fdata[j] - aux->fista[j]);
+        buffer->prev_samples[j] =
+            buffer->samples[j] +
+            factor * (buffer->samples[j] - buffer->prev_samples[j]);
       }
-      SWAP(float *, aux->fdata, aux->fista);
+      SWAP(float *, buffer->samples, buffer->prev_samples);
     }
     t = tnext;
 
     // take a step
-    compute_step(w, h, nc, coefs, auxs, radius / sqrtf(1 + iterations), weight,
-                 pweight, log);
+    compute_step(w, h, nc, channels, buffers, radius / sqrtf(1 + iterations),
+                 weight, pweight, log);
     // project back onto feasible set
                 OPENMP(parallel for schedule(dynamic))
                 for (unsigned c = 0; c < nc; c++) {
-                  compute_projection(w, h, &auxs[c], &coefs[c]);
+                  compute_projection(w, h, &buffers[c], &channels[c]);
                 }
                 if (pb) {
                   OPENMP(critical(progressbar))
@@ -493,13 +489,13 @@ void compute(unsigned nc, struct coef coefs[nc], struct logger *log,
   }
   // return result
   for (unsigned c = 0; c < nc; c++) {
-    struct aux *aux = &auxs[c];
-    struct coef *coef = &coefs[c];
-    coef->fdata = aux->fdata;
-    aux->fdata = nullptr;
-    coef->w = w;
-    coef->h = h;
-    aux_destroy(aux);
+    struct buffer *buffer = &buffers[c];
+    struct channel *channel = &channels[c];
+    channel->samples = buffer->samples;
+    buffer->samples = nullptr;
+    channel->w = w;
+    channel->h = h;
+    buffer_destroy(buffer);
   }
-  free(auxs);
+  free(buffers);
 }
