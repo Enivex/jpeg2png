@@ -9,7 +9,6 @@ $(foreach var,$(filter-out .% MAKE% SUFFIXES,$(.VARIABLES)),\
 
 # Build options
 BUILTINS=1
-PRAGMA_FP_CONTRACT=0
 SIMD=1
 DEBUG=0
 PROFILE=0
@@ -17,8 +16,11 @@ SAVE_ASM=0
 WINDOWS=0
 
 # VARIABLES
+BFLAGS+=-flto
 CFLAGS+=-std=c23 -pedantic
-CFLAGS+=-msse2 -mfpmath=sse
+CFLAGS+=-march=x86-64-v3
+CFLAGS+=-fno-math-errno
+CFLAGS+=-ffp-contract=off
 CFLAGS+=-g
 WARN_FLAGS+=-Wall -Wextra -Winline -Wshadow
 NO_WARN_FLAGS+=-w
@@ -35,12 +37,6 @@ EXE=
 
 ifeq ($(BUILTINS),1)
 CFLAGS+=-DBUILTIN_UNREACHABLE -DBUILTIN_ASSUME_ALIGNED -DATTRIBUTE_UNUSED
-endif
-
-ifeq ($(PRAGMA_FP_CONTRACT),1)
-CFLAGS+=-DPRAGMA_FP_CONTRACT
-else # not supported by gcc
-CFLAGS+=-ffp-contract=off
 endif
 
 ifeq ($(SIMD),1)
