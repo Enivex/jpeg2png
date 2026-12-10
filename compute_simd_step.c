@@ -3,6 +3,7 @@
 #include <xmmintrin.h>
 
 // SSE2, optimized versions of functions in compute.c
+static inline __m128 sq_m128(__m128 x) { return x * x; }
 
 static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
                                      struct channel *channel, float *dct,
@@ -21,12 +22,12 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
 
         __m128 v_dct = _mm_load_ps(&dctb[j]);
         v_dct = v_dct - v_qdct * v_q;
-        __m128 dist = SQR(v_dct / v_q);
+        __m128 dist = sq_m128(v_dct / v_q);
         prob_dist += dist[0];
         prob_dist += dist[1];
         prob_dist += dist[2];
         prob_dist += dist[3];
-        v_dct = v_dct / SQR(v_q);
+        v_dct = v_dct / sq_m128(v_q);
         _mm_store_ps(&dctb[j], v_dct);
       }
       idct8x8s(dctb);
@@ -82,8 +83,8 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h, unsigned nc,
   // norm
   __m128 g_norm = mzero;
   for (unsigned c = 0; c < nc; c++) {
-    g_norm += SQR(g_xs[c]);
-    g_norm += SQR(g_ys[c]);
+    g_norm += sq_m128(g_xs[c]);
+    g_norm += sq_m128(g_ys[c]);
   }
   g_norm = _mm_sqrt_ps(g_norm);
 
@@ -209,7 +210,8 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h, unsigned nc,
   // norm
   __m128 g2_norm = mzero;
   for (unsigned c = 0; c < nc; c++) {
-    g2_norm += SQR(g_xxs[c]) + mtwo * SQR(g_xy_syms[c]) + SQR(g_yys[c]);
+    g2_norm +=
+        sq_m128(g_xxs[c]) + mtwo * sq_m128(g_xy_syms[c]) + sq_m128(g_yys[c]);
   }
   g2_norm = _mm_sqrt_ps(g2_norm);
 

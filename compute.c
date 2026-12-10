@@ -41,8 +41,8 @@ POSSIBLY_UNUSED static double compute_step_prob_c(unsigned w, unsigned h,
       for (unsigned j = 0; j < 64; j++) {
         dctb[j] -= (float)channel->qdct[i * 64 + j] * channel->qtable[j];
         prob_dist +=
-            0.5 * sqf(dctb[j] / channel->qtable[j]); // objective function
-        dctb[j] = dctb[j] / sqf((float)channel->qtable[j]); // derivative
+            0.5 * sq_f(dctb[j] / channel->qtable[j]); // objective function
+        dctb[j] = dctb[j] / sq_f((float)channel->qtable[j]); // derivative
       }
       idct8x8s(dctb);
       // unbox and possibly upsample derivative
@@ -85,8 +85,8 @@ static void compute_step_tv_inner_c(unsigned w, unsigned h, unsigned nc,
   // norm
   float g_norm = 0.;
   for (unsigned c = 0; c < nc; c++) {
-    g_norm += sqf(g_xs[c]);
-    g_norm += sqf(g_ys[c]);
+    g_norm += sq_f(g_xs[c]);
+    g_norm += sq_f(g_ys[c]);
   }
   g_norm = sqrtf(g_norm);
   float alpha = 1. / sqrtf(nc);
@@ -160,7 +160,7 @@ static void compute_step_tv2_inner_c(unsigned w, unsigned h, unsigned nc,
   // norm
   float g2_norm = 0.;
   for (unsigned c = 0; c < nc; c++) {
-    g2_norm += sqf(g_xxs[c]) + 2 * sqf(g_xy_syms[c]) + sqf(g_yys[c]);
+    g2_norm += sq_f(g_xxs[c]) + 2 * sq_f(g_xy_syms[c]) + sq_f(g_yys[c]);
   }
   g2_norm = sqrtf(g2_norm);
 
@@ -221,7 +221,7 @@ static double compute_step_tv2_c(unsigned w, unsigned h, unsigned nc,
 static double compute_norm(unsigned w, unsigned h, float *data) {
   double norm = 0.;
   for (size_t i = 0; i < (size_t)h * w; i++) {
-    norm += sqf(data[i]);
+    norm += sq_f(data[i]);
   }
   return sqrtf(norm);
 }
@@ -315,8 +315,8 @@ static void buffer_init(unsigned w, unsigned h, struct channel *channel,
   float *samples = alloc_simd(sizeof(float) * h * w);
   for (unsigned y = 0; y < h; y++) {
     for (unsigned x = 0; x < w; x++) {
-      unsigned cy = MIN(y / channel->sub_y, channel->h - 1);
-      unsigned cx = MIN(x / channel->sub_x, channel->w - 1);
+      unsigned cy = min_u(y / channel->sub_y, channel->h - 1);
+      unsigned cx = min_u(x / channel->sub_x, channel->w - 1);
       *p(samples, x, y, w, h) =
           *p(channel->samples, cx, cy, channel->w, channel->h);
     }
@@ -347,7 +347,7 @@ POSSIBLY_UNUSED static void clamp_dct_c(struct channel *channel, float *boxed,
     for (unsigned j = 0; j < 64; j++) {
       float min = (channel->qdct[i * 64 + j] - 0.5f) * channel->qtable[j];
       float max = (channel->qdct[i * 64 + j] + 0.5f) * channel->qtable[j];
-      boxed[i * 64 + j] = CLAMP(boxed[i * 64 + j], min, max);
+      boxed[i * 64 + j] = clamp_f(boxed[i * 64 + j], min, max);
     }
   }
 }
@@ -439,8 +439,8 @@ void compute(unsigned nc, struct channel channels[nc], struct logger *log,
   unsigned w = 0;
   for (unsigned c = 0; c < nc; c++) {
     struct channel *channel = &channels[c];
-    w = MAX(w, channel->w * channel->sub_x);
-    h = MAX(h, channel->h * channel->sub_y);
+    w = max_u(w, channel->w * channel->sub_x);
+    h = max_u(h, channel->h * channel->sub_y);
   }
   ASSUME(w % 8 == 0);
   ASSUME(h % 8 == 0);
@@ -456,7 +456,7 @@ void compute(unsigned nc, struct channel channels[nc], struct logger *log,
     log->iteration = i;
 
     // FISTA
-    float tnext = (1 + sqrtf(1 + 4 * sqf(t))) / 2;
+    float tnext = (1 + sqrtf(1 + 4 * sq_f(t))) / 2;
     float factor = (t - 1) / tnext;
     for (unsigned c = 0; c < nc; c++) {
       struct buffer *buffer = &buffers[c];
@@ -465,7 +465,7 @@ void compute(unsigned nc, struct channel channels[nc], struct logger *log,
             buffer->samples[j] +
             factor * (buffer->samples[j] - buffer->prev_samples[j]);
       }
-      SWAP(float *, buffer->samples, buffer->prev_samples);
+      swap_f_ptr(&buffer->samples, &buffer->prev_samples);
     }
     t = tnext;
 

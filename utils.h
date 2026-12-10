@@ -14,30 +14,25 @@ clock_t start_timer(const char *name);
 void stop_timer(clock_t t, const char *n);
 void compare(const char *name, unsigned w, unsigned h, float *new, float *old);
 
-// Convenience macros
-#define MIN(a, b) (((a) < (b)) ? (a) : (b))
-#define MAX(a, b) (((a) > (b)) ? (a) : (b))
-#define CLAMP(x, low, high)                                                    \
-  (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
-#define DUMP(v, f)                                                             \
-  do {                                                                         \
-    printf(#v " = " f "\n", v);                                                \
-  } while (false)
-#define DUMPD(v) DUMP(v, "%d")
-#define DUMPF(v) DUMP(v, "%f")
-#define DUMP_SIMD(r)                                                           \
-  do {                                                                         \
-    __m128 _t = r;                                                             \
-    _mm_empty();                                                               \
-    printf(#r " = %.9e,%.9e,%.9e,%.9e\n", _t[0], _t[1], _t[2], _t[3]);         \
-  } while (false)
-#define SWAP(type, x, y)                                                       \
-  do {                                                                         \
-    type _t = x;                                                               \
-    x = y;                                                                     \
-    y = _t;                                                                    \
-  } while (false)
-#define SQR(x) ((x) * (x))
+static inline unsigned min_u(unsigned a, unsigned b) { return (a < b) ? a : b; }
+static inline float min_f(float a, float b) { return (a < b) ? a : b; }
+
+static inline unsigned max_u(unsigned a, unsigned b) { return (a > b) ? a : b; }
+static inline float max_f(float a, float b) { return (a > b) ? a : b; }
+
+static inline float clamp_f(float x, float a, float b) {
+  return min_f(max_f(x, a), b);
+}
+
+static inline unsigned u_round_f(float x) { return (unsigned)(x + 0.5f); }
+
+static inline void swap_f_ptr(float **a, float **b) {
+  float *tmp = *a;
+  *a = *b;
+  *b = tmp;
+}
+
+static inline float sq_f(float x) { return x * x; }
 
 // choose simd version or not, as chosen by the make parameter
 #ifdef USE_SIMD
@@ -90,9 +85,6 @@ static inline float *p(float *in, unsigned x, unsigned y, unsigned w,
   check(x, y, w, h);
   return &in[(size_t)y * w + x];
 }
-
-// convenience
-static inline float sqf(float x) { return x * x; }
 
 // allocate aligned buffer for simd
 static inline void *alloc_simd(size_t n) {
