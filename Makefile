@@ -96,7 +96,7 @@ gopt/gopt.o: gopt/gopt.c gopt/gopt.h Makefile
 	$(WINDRES) $< $@
 
 clean:
-	git clean -Xf
+	git clean -Xf -e '!.vscode/'
 
 install: all
 	install -Dm755 jpeg2png "$(DESTDIR)"/usr/bin/jpeg2png
