@@ -114,6 +114,12 @@ We can project onto our search space easily because DCT is orthogonal. So we can
 
 In conclusion, we use the subgradient method with projection and FISTA acceleration.
 The step size chosen is ``radius(Q) / sqrt(1 + number of steps)``, where ``radius(Q)`` is ``sqrt(n) / 2``.
+The inverse square root is the usual finite-horizon subgradient scaling: in the
+classical bound, taking steps that are too large increases oscillation, while
+steps that are too small limit progress. Balancing the terms proportional to
+``radius(Q)^2 / (step size * number of steps)`` and ``step size`` gives a step
+size proportional to ``radius(Q) / sqrt(number of steps)`` when subgradient
+lengths are normalized.
 
 ## Wishlist
 
