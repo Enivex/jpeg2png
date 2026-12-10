@@ -15,9 +15,9 @@
 #include "utils.h"
 
 #define JPEG2PNG_VERSION "1.01"
-static const float default_weight = 0.3;
-static const float default_pweight = 0.001;
-static const unsigned default_iterations = 50;
+static constexpr float default_weight = 0.3f;
+static constexpr float default_pweight = 0.001f;
+static constexpr unsigned default_iterations = 50;
 
 // print usage information and die
 noreturn static void usage() {

@@ -3,7 +3,7 @@
 
 // see progressbar.h
 
-static const unsigned progressbar_width = 70;
+static constexpr unsigned progressbar_width = 70;
 
 static unsigned get_to_print(unsigned current, unsigned max) {
   return progressbar_width * current / max;

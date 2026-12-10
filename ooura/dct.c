@@ -18,18 +18,18 @@ added ASSUME_ALIGNED
 #include "../utils.h"
 
 // Cn_kR = sqrt(2.0/n) * cos(pi/2*k/n)
-static const float C8_1R = 0.490392640f;
-static const float C8_2R = 0.461939766f;
-static const float C8_3R = 0.415734806f;
-static const float C8_4R = 0.353553391f;
+static constexpr float C8_1R = 0.490392640f;
+static constexpr float C8_2R = 0.461939766f;
+static constexpr float C8_3R = 0.415734806f;
+static constexpr float C8_4R = 0.353553391f;
 
 // Cn_kI = sqrt(2.0/n) * sin(pi/2*k/n)
-static const float C8_1I = 0.097545161f;
-static const float C8_2I = 0.191341716f;
-static const float C8_3I = 0.277785117f;
+static constexpr float C8_1I = 0.097545161f;
+static constexpr float C8_2I = 0.191341716f;
+static constexpr float C8_3I = 0.277785117f;
 
 // Wn_kR = cos(pi/2*k/n)
-static const float W8_4R = 0.707106781f;
+static constexpr float W8_4R = 0.707106781f;
 
 // Normalized 8x8 IDCT
 void idct8x8s(float a[64]) {

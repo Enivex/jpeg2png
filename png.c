@@ -52,15 +52,15 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
   const float bitfactor = bits == 8 ? 1.0f : 257.0f;
 
   // ITU-R BT.601 constants for YCbCr to RGB conversion
-  const float Kr = 0.299f;
-  const float Kb = 0.114f;
-  const float Kg = 1.0f - Kr - Kb;
+  static constexpr float Kr = 0.299f;
+  static constexpr float Kb = 0.114f;
+  static constexpr float Kg = 1.0f - Kr - Kb;
 
   // Coefficients for YCbCr to RGB conversion
-  const float Cb = 2.0f * (1.0f - Kb);
-  const float Cr = 2.0f * (1.0f - Kr);
-  const float Cgb = (Cb * Kb) / Kg;
-  const float Cgr = (Cr * Kr) / Kg;
+  static constexpr float Cb = 2.0f * (1.0f - Kb);
+  static constexpr float Cr = 2.0f * (1.0f - Kr);
+  static constexpr float Cgb = (Cb * Kb) / Kg;
+  static constexpr float Cgr = (Cr * Kr) / Kg;
 
   // write png lines
   for (unsigned i = 0; i < h; i++) {
