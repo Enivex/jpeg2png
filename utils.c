@@ -53,7 +53,7 @@ void stop_timer(clock_t t, const char *n) {
 
 // compare image sized buffers, e.g. c and simd versions
 void compare(const char *name, unsigned w, unsigned h, float *new, float *old) {
-  const float epsilon = 1.e-6;
+  static constexpr float epsilon = 1.e-6f;
   for (unsigned y = 0; y < h; y++) {
     for (unsigned x = 0; x < w; x++) {
       float new1 = *p(new, x, y, w, h);
