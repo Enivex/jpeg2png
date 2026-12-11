@@ -161,7 +161,7 @@ static double compute_step_tv_simd(unsigned w, unsigned h, unsigned nc,
 }
 
 static void clamp_dct_simd(struct channel *channel, float *boxed,
-                           unsigned blocks) {
+                           size_t blocks) {
   __m128 mhalf = _mm_set_ps1(0.5);
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j += 4) {

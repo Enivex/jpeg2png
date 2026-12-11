@@ -271,8 +271,8 @@ int main(int argc, const char **argv) {
     }
     fclose(in);
 
-    unsigned l = strlen(infile);
-    unsigned e = l;
+    size_t l = strlen(infile);
+    size_t e = l;
     if (l >= 5 && memcmp(".jpeg", &infile[l - 5], 5) == 0) {
       e = l - 5;
     } else if (l >= 4 && memcmp(".jpg", &infile[l - 4], 4) == 0) {

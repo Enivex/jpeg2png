@@ -100,7 +100,7 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
 // decode DCT coefficients into image data
 void decode_coefficients(struct channel *channel) {
   channel->samples = alloc_simd(sizeof(float) * channel->h * channel->w);
-  unsigned blocks = (channel->h / block_side) * (channel->w / block_side);
+  size_t blocks = (size_t)(channel->h / block_side) * (channel->w / block_side);
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j++) {
       channel->samples[i * block_area + j] =

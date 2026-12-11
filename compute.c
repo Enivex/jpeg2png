@@ -298,7 +298,8 @@ static double compute_step(unsigned w, unsigned h, unsigned nc,
 static void buffer_init(unsigned w, unsigned h, struct channel *channel,
                         struct buffer *buffer) {
   float *dct = alloc_simd(sizeof(float) * channel->h * channel->w);
-  unsigned blocks = (channel->h / block_side) * (channel->w / block_side);
+  size_t blocks = (size_t)(channel->h / block_side) *
+                  (channel->w / block_side);
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j++) {
       dct[i * block_area + j] =
@@ -344,7 +345,7 @@ static void buffer_destroy(struct buffer *buffer) {
 
 // clamp the DCT values to interval that quantizes to our jpg
 POSSIBLY_UNUSED static void clamp_dct_c(struct channel *channel, float *boxed,
-                                        unsigned blocks) {
+                                        size_t blocks) {
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j++) {
       float min =
@@ -359,7 +360,8 @@ POSSIBLY_UNUSED static void clamp_dct_c(struct channel *channel, float *boxed,
 // compute projection of data onto the feasible set defined by our jpg
 static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
                                struct channel *channel) {
-  unsigned blocks = (channel->h / block_side) * (channel->w / block_side);
+  size_t blocks = (size_t)(channel->h / block_side) *
+                  (channel->w / block_side);
   float *subsampled;
   float *boxed = buffer->delta[0];
   bool resample = !(channel->w == w && channel->h == h);
