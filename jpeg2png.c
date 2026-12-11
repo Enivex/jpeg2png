@@ -20,22 +20,15 @@ static constexpr float default_weight = 0.3f;
 static constexpr float default_pweight = 0.001f;
 static constexpr unsigned default_iterations = 50;
 
-// decode a single JPEG file smoothly
-void decode_file(FILE *in, const char *outfile, unsigned iterations,
-                 float weight, float pweight,
-                 unsigned png_bits, bool force, struct progressbar *pb,
-                 struct logger *plog) {
-  struct jpeg jpeg;
-  read_jpeg(in, &jpeg);
-  if (fclose(in) != 0) {
-    die_perror("could not close input file");
-  }
-  for (size_t c = 0; c < jpeg.nc; c++) {
-    struct channel *channel = &jpeg.channels[c];
+static void optimize_jpeg(struct jpeg *jpeg, unsigned iterations,
+                          float weight, float pweight,
+                          struct progressbar *pb, struct logger *log) {
+  for (size_t c = 0; c < jpeg->nc; c++) {
+    struct channel *channel = &jpeg->channels[c];
     decode_coefficients(channel);
   }
-  for (size_t i = 0; i < jpeg.nc; i++) {
-    struct channel *channel = &jpeg.channels[i];
+  for (size_t i = 0; i < jpeg->nc; i++) {
+    struct channel *channel = &jpeg->channels[i];
     float *samples = alloc_simd(sizeof(float) * channel->h * channel->w);
 
     unbox(channel->samples, samples, channel->w, channel->h);
@@ -44,17 +37,17 @@ void decode_file(FILE *in, const char *outfile, unsigned iterations,
     channel->samples = samples;
   }
 
-  // smooth
-  plog->channel = jpeg.nc;
-  compute(jpeg.nc, jpeg.channels, plog, pb, weight, pweight, iterations);
+  log->channel = jpeg->nc;
+  compute(jpeg->nc, jpeg->channels, log, pb, weight, pweight, iterations);
 
-  // fixup luma range
-  struct channel *luma = &jpeg.channels[0];
+  struct channel *luma = &jpeg->channels[0];
   for (size_t i = 0; i < (size_t)luma->h * luma->w; i++) {
     luma->samples[i] += 128.;
   }
+}
 
-  // write png
+static void write_png_file(struct jpeg *jpeg, const char *outfile,
+                           unsigned png_bits, bool force) {
   FILE *out = fopen(outfile, force ? "wb" : "wbx");
   if (!out) {
     if (!force && errno == EEXIST) {
@@ -62,12 +55,26 @@ void decode_file(FILE *in, const char *outfile, unsigned iterations,
     }
     die_perror("could not open output file `%s`", outfile);
   }
-  write_png(out, jpeg.w, jpeg.h, png_bits, jpeg.nc, luma,
-            jpeg.nc == 3 ? &jpeg.channels[1] : nullptr,
-            jpeg.nc == 3 ? &jpeg.channels[2] : nullptr);
+  write_png(out, jpeg->w, jpeg->h, png_bits, jpeg->nc, &jpeg->channels[0],
+            jpeg->nc == 3 ? &jpeg->channels[1] : nullptr,
+            jpeg->nc == 3 ? &jpeg->channels[2] : nullptr);
   if (fclose(out) != 0) {
     die_perror("could not close output file `%s`", outfile);
   }
+}
+
+// decode a single JPEG file smoothly
+void decode_file(FILE *in, const char *outfile, unsigned iterations,
+                 float weight, float pweight, unsigned png_bits, bool force,
+                 struct progressbar *pb, struct logger *log) {
+  struct jpeg jpeg;
+  read_jpeg(in, &jpeg);
+  if (fclose(in) != 0) {
+    die_perror("could not close input file");
+  }
+
+  optimize_jpeg(&jpeg, iterations, weight, pweight, pb, log);
+  write_png_file(&jpeg, outfile, png_bits, force);
 
   // clean up
   for (size_t i = 0; i < jpeg.nc; i++) {
