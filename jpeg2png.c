@@ -1,4 +1,6 @@
 #include "argparse/argparse.h"
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,8 +22,8 @@ static constexpr unsigned default_iterations = 50;
 
 // decode a single JPEG file smoothly
 void decode_file(const char *infile, const char *outfile,
-                 unsigned iterations[3], float weights[3], float pweights[3],
-                 unsigned png_bits, bool all_together, struct progressbar *pb,
+                 unsigned iterations, float weight, float pweight,
+                 unsigned png_bits, struct progressbar *pb,
                  struct logger *plog) {
   // decode jpg normally
   FILE *in = fopen(infile, "rb");
@@ -46,21 +48,8 @@ void decode_file(const char *infile, const char *outfile,
   }
 
   // smooth
-  if (all_together) {
-    plog->channel = jpeg.nc;
-    compute(jpeg.nc, jpeg.channels, plog, pb, weights[0], pweights,
-            iterations[0]);
-  } else {
-    struct logger log = *plog;
-    for (size_t i = 0; i < jpeg.nc; i++) {
-      log.channel = i;
-      struct channel *channel = &jpeg.channels[i];
-      compute(1, channel, &log, pb, weights[i], &pweights[i], iterations[i]);
-    }
-    if (jpeg.nc == 1 && pb) {
-      progressbar_add(pb, iterations[1] + iterations[2]);
-    }
-  }
+  plog->channel = jpeg.nc;
+  compute(jpeg.nc, jpeg.channels, plog, pb, weight, pweight, iterations);
 
   // fixup luma range
   struct channel *luma = &jpeg.channels[0];
@@ -93,7 +82,6 @@ int main(int argc, const char **argv) {
   int show_version = 0;
   int force = 0;
   int quiet = 0;
-  int separate = 0;
   int sixteen_bits = 0;
   const char *outfile = nullptr;
   const char *csv_log_path = nullptr;
@@ -129,8 +117,6 @@ int main(int argc, const char **argv) {
                  0, OPT_NONEG),
       OPT_STRING('w', "second-order-weight", &weight_arg, weight_help, nullptr,
                  0, OPT_NONEG),
-      OPT_BOOLEAN(0, "separate", &separate, "Optimize components separately",
-                  nullptr, 0, OPT_NONEG),
 
       OPT_GROUP("Logging"),
       OPT_STRING(0, "csv", &csv_log_path, "Write log to this CSV file", nullptr,
@@ -156,56 +142,37 @@ int main(int argc, const char **argv) {
     return EXIT_FAILURE;
   }
 
-  bool all_together = !separate;
-
-  const char *arg_string;
-  float weights[3] = {default_weight, 0., 0.};
+  float weight = default_weight;
   if (weight_arg) {
-    arg_string = weight_arg;
-    int n =
-        sscanf(arg_string, "%f,%f,%f", &weights[0], &weights[1], &weights[2]);
-    if (n == 3) {
-      if (all_together) {
-        die("different weights are only possible when using separated "
-            "components");
-      }
-    } else if (n == 1) {
-      // ok
-    } else {
+    char *end;
+    errno = 0;
+    weight = strtof(weight_arg, &end);
+    if (errno == ERANGE || end == weight_arg || *end != '\0') {
       die("invalid weight");
     }
   }
-  float pweights[3] = {default_pweight, default_pweight, default_pweight};
+  float pweight = default_pweight;
   if (pweight_arg) {
-    arg_string = pweight_arg;
-    int n = sscanf(arg_string, "%f,%f,%f", &pweights[0], &pweights[1],
-                   &pweights[2]);
-    if (n == 3) {
-      // ok
-    } else if (n == 1) {
-      pweights[1] = pweights[0];
-      pweights[2] = pweights[0];
-    } else {
+    char *end;
+    errno = 0;
+    pweight = strtof(pweight_arg, &end);
+    if (errno == ERANGE || end == pweight_arg || *end != '\0') {
       die("invalid probability weight");
     }
   }
-  unsigned iterations[3] = {default_iterations, default_iterations,
-                            default_iterations};
+  unsigned iterations = default_iterations;
   if (iterations_arg) {
-    arg_string = iterations_arg;
-    int n = sscanf(arg_string, "%u,%u,%u", &iterations[0], &iterations[1],
-                   &iterations[2]);
-    if (n == 3) {
-      if (all_together) {
-        die("different iteration counts are only possible when using separated "
-            "components");
-      }
-    } else if (n == 1) {
-      iterations[1] = iterations[0];
-      iterations[2] = iterations[0];
-    } else {
+    if (iterations_arg[0] < '0' || iterations_arg[0] > '9') {
       die("invalid number of iterations");
     }
+    char *end;
+    errno = 0;
+    unsigned long value = strtoul(iterations_arg, &end, 10);
+    if (errno == ERANGE || end == iterations_arg || *end != '\0' ||
+        value > UINT_MAX) {
+      die("invalid number of iterations");
+    }
+    iterations = (unsigned)value;
   }
 
   FILE *csv_log = nullptr;
@@ -265,18 +232,14 @@ int main(int argc, const char **argv) {
   // initialize progress bar
   struct progressbar pb;
   if (!quiet) {
-    if (all_together) {
-      progressbar_start(&pb, iterations[0]);
-    } else {
-      progressbar_start(&pb, iterations[0] + iterations[1] + iterations[2]);
-    }
+    progressbar_start(&pb, iterations);
     main_progressbar = &pb;
   }
 
   // decode the input file smoothly
   log.filename = infile;
-  decode_file(infile, outfile, iterations, weights, pweights, png_bits,
-              all_together, quiet ? nullptr : &pb, &log);
+  decode_file(infile, outfile, iterations, weight, pweight, png_bits,
+              quiet ? nullptr : &pb, &log);
 
   // clean up
   free(default_outfile);

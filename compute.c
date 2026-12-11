@@ -246,7 +246,7 @@ static void compute_do_step(unsigned w, unsigned h, float *samples,
 static double compute_step(unsigned w, unsigned h, unsigned nc,
                            struct channel channels[nc],
                            struct buffer buffers[nc], float step_size,
-                           float weight, float pweight[nc],
+                           float weight, float pweight,
                            struct logger *log) {
   float total_alpha = 0.;
 
@@ -261,8 +261,8 @@ static double compute_step(unsigned w, unsigned h, unsigned nc,
     }
 
     // DCT coefficent distance
-    if (pweight[c] != 0.) {
-      float p_alpha = pweight[c] * 2 * 255 * sqrtf(2);
+    if (pweight != 0.) {
+      float p_alpha = pweight * 2 * 255 * sqrtf(2);
       total_alpha += p_alpha;
       prob_dist += POSSIBLY_SIMD(compute_step_prob)(
           w, h, p_alpha, channel, buffer->dct, buffer->gradient);
@@ -436,7 +436,7 @@ static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
 
 // subgradient method with iteration steps
 void compute(unsigned nc, struct channel channels[nc], struct logger *log,
-             struct progressbar *pb, float weight, float pweight[nc],
+             struct progressbar *pb, float weight, float pweight,
              unsigned iterations) {
   assert(FLT_ROUNDS == 1);
 

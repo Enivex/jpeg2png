@@ -5,5 +5,5 @@
 #include "progressbar.h"
 
 void compute(unsigned nc, struct channel channels[nc], struct logger *log,
-             struct progressbar *pb, float weight, float pweight[nc],
+             struct progressbar *pb, float weight, float pweight,
              unsigned iterations);
