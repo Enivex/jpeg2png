@@ -103,8 +103,8 @@ void decode_coefficients(struct channel *channel) {
   size_t blocks = (size_t)(channel->h / block_side) * (channel->w / block_side);
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j++) {
-      channel->samples[i * block_area + j] =
-          channel->qdct[i * block_area + j] * channel->qtable[j];
+      channel->samples[idx_at(j, i, block_area)] =
+          channel->qdct[idx_at(j, i, block_area)] * channel->qtable[j];
     }
     idct8x8s(&(channel->samples[i * block_area]));
   }

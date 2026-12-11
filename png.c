@@ -81,7 +81,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
       }
 
       // write to png line
-      png_byte *here = &image_data[((size_t)i * w + j) * nc * bytes];
+      png_byte *here = &image_data[idx_at(j, i, w) * nc * bytes];
       if (bits == 8) {
         here[0] = r & 0xFF;
         if (nc == 3) {

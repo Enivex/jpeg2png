@@ -9,7 +9,7 @@ $(foreach var,$(filter-out .% MAKE% SUFFIXES,$(.VARIABLES)),\
 
 # Build options
 BUILTINS=1
-SIMD=1
+SIMD=0
 DEBUG=0
 PROFILE=0
 SAVE_ASM=0

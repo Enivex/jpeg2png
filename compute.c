@@ -36,11 +36,11 @@ POSSIBLY_UNUSED static double compute_step_prob_c(unsigned w, unsigned h,
   unsigned block_h = channel->h / block_side;
   for (size_t block_y = 0; block_y < block_h; block_y++) {
     for (size_t block_x = 0; block_x < block_w; block_x++) {
-      size_t i = block_y * block_w + block_x;
+      size_t i = idx_at(block_x, block_y, block_w);
       float *dctb = &dct[i * block_area];
       for (size_t j = 0; j < block_area; j++) {
         dctb[j] -=
-            (float)channel->qdct[i * block_area + j] * channel->qtable[j];
+            (float)channel->qdct[idx_at(j, i, block_area)] * channel->qtable[j];
         prob_dist +=
             0.5 * sq_f(dctb[j] / channel->qtable[j]); // objective function
         dctb[j] = dctb[j] / sq_f((float)channel->qtable[j]); // derivative
@@ -49,13 +49,13 @@ POSSIBLY_UNUSED static double compute_step_prob_c(unsigned w, unsigned h,
       // unbox and possibly upsample derivative
       for (size_t in_y = 0; in_y < block_side; in_y++) {
         for (size_t in_x = 0; in_x < block_side; in_x++) {
-          size_t j = in_y * block_side + in_x;
-          size_t cx = block_x * block_side + in_x;
-          size_t cy = block_y * block_side + in_y;
+          size_t j = idx_at(in_x, in_y, block_side);
+          size_t cx = idx_at(in_x, block_x, block_side);
+          size_t cy = idx_at(in_y, block_y, block_side);
           for (size_t sy = 0; sy < channel->sub_y; sy++) {
             for (size_t sx = 0; sx < channel->sub_x; sx++) {
-              size_t y = cy * channel->sub_y + sy;
-              size_t x = cx * channel->sub_x + sx;
+              size_t y = idx_at(sy, cy, channel->sub_y);
+              size_t x = idx_at(sx, cx, channel->sub_x);
               *p(gradient, x, y, w, h) += alpha * dctb[j];
             }
           }
@@ -228,12 +228,12 @@ static double compute_norm(unsigned w, unsigned h, float *data) {
 }
 
 // make step in the direction of the objective gradient with distance step_size
-static void compute_do_step(unsigned w, unsigned h, float *fdata,
+static void compute_do_step(unsigned w, unsigned h, float *samples,
                             float *gradient, float step_size) {
   float norm = compute_norm(w, h, gradient);
   if (norm != 0.) {
     for (size_t i = 0; i < (size_t)h * w; i++) {
-      fdata[i] = fdata[i] - step_size * (gradient[i] / norm);
+      samples[i] = samples[i] - step_size * (gradient[i] / norm);
     }
   }
 }
@@ -298,12 +298,11 @@ static double compute_step(unsigned w, unsigned h, unsigned nc,
 static void buffer_init(unsigned w, unsigned h, struct channel *channel,
                         struct buffer *buffer) {
   float *dct = alloc_simd(sizeof(float) * channel->h * channel->w);
-  size_t blocks = (size_t)(channel->h / block_side) *
-                  (channel->w / block_side);
+  size_t blocks = (size_t)(channel->h / block_side) * (channel->w / block_side);
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j++) {
-      dct[i * block_area + j] =
-          channel->qdct[i * block_area + j] * channel->qtable[j];
+      dct[idx_at(j, i, block_area)] =
+          channel->qdct[idx_at(j, i, block_area)] * channel->qtable[j];
     }
   }
   buffer->dct = dct;
@@ -349,10 +348,11 @@ POSSIBLY_UNUSED static void clamp_dct_c(struct channel *channel, float *boxed,
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j++) {
       float min =
-          (channel->qdct[i * block_area + j] - 0.5f) * channel->qtable[j];
+          (channel->qdct[idx_at(j, i, block_area)] - 0.5f) * channel->qtable[j];
       float max =
-          (channel->qdct[i * block_area + j] + 0.5f) * channel->qtable[j];
-      boxed[i * block_area + j] = clamp_f(boxed[i * block_area + j], min, max);
+          (channel->qdct[idx_at(j, i, block_area)] + 0.5f) * channel->qtable[j];
+      boxed[idx_at(j, i, block_area)] =
+          clamp_f(boxed[idx_at(j, i, block_area)], min, max);
     }
   }
 }
@@ -360,8 +360,7 @@ POSSIBLY_UNUSED static void clamp_dct_c(struct channel *channel, float *boxed,
 // compute projection of data onto the feasible set defined by our jpg
 static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
                                struct channel *channel) {
-  size_t blocks = (size_t)(channel->h / block_side) *
-                  (channel->w / block_side);
+  size_t blocks = (size_t)(channel->h / block_side) * (channel->w / block_side);
   float *subsampled;
   float *boxed = buffer->delta[0];
   bool resample = !(channel->w == w && channel->h == h);
@@ -381,8 +380,8 @@ static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
         float mean = 0.;
         for (size_t sy = 0; sy < channel->sub_y; sy++) {
           for (size_t sx = 0; sx < channel->sub_x; sx++) {
-            size_t y = cy * channel->sub_y + sy;
-            size_t x = cx * channel->sub_x + sx;
+            size_t y = idx_at(sy, cy, channel->sub_y);
+            size_t x = idx_at(sx, cx, channel->sub_x);
             mean += *p(buffer->samples, x, y, w, h);
           }
         }
@@ -390,8 +389,8 @@ static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
         *p(subsampled, cx, cy, channel->w, channel->h) = mean;
         for (size_t sy = 0; sy < channel->sub_y; sy++) {
           for (size_t sx = 0; sx < channel->sub_x; sx++) {
-            size_t y = cy * channel->sub_y + sy;
-            size_t x = cx * channel->sub_x + sx;
+            size_t y = idx_at(sy, cy, channel->sub_y);
+            size_t x = idx_at(sx, cx, channel->sub_x);
             *p(buffer->samples, x, y, w, h) -= mean;
           }
         }
@@ -425,8 +424,8 @@ static void compute_projection(unsigned w, unsigned h, struct buffer *buffer,
         float mean = *p(subsampled, cx, cy, channel->w, channel->h);
         for (size_t sy = 0; sy < channel->sub_y; sy++) {
           for (size_t sx = 0; sx < channel->sub_x; sx++) {
-            size_t y = cy * channel->sub_y + sy;
-            size_t x = cx * channel->sub_x + sx;
+            size_t y = idx_at(sy, cy, channel->sub_y);
+            size_t x = idx_at(sx, cx, channel->sub_x);
             *p(buffer->samples, x, y, w, h) += mean;
           }
         }

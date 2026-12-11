@@ -14,11 +14,11 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
   unsigned blocks_y = channel->h / block_side;
   for (size_t block_y = 0; block_y < blocks_y; block_y++) {
     for (size_t block_x = 0; block_x < blocks_x; block_x++) {
-      size_t i = block_y * blocks_x + block_x;
+      size_t i = idx_at(block_x, block_y, blocks_x);
       float *dctb = &dct[i * block_area];
       for (size_t j = 0; j < block_area; j += 4) {
-        __m128 v_qdct =
-            _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[i * block_area + j]));
+        __m128 v_qdct = _mm_cvtpi16_ps(
+            *(__m64 *)&(channel->qdct[idx_at(j, i, block_area)]));
         __m128 v_q = _mm_cvtpi16_ps(*(__m64 *)&(channel->qtable[j]));
         _mm_empty();
 
@@ -36,13 +36,13 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
       if (channel->sub_x > 1 || channel->sub_y > 1) {
         for (size_t in_y = 0; in_y < block_side; in_y++) {
           for (size_t in_x = 0; in_x < block_side; in_x++) {
-            size_t j = in_y * block_side + in_x;
-            size_t cx = block_x * block_side + in_x;
-            size_t cy = block_y * block_side + in_y;
+            size_t j = idx_at(in_x, in_y, block_side);
+            size_t cx = idx_at(in_x, block_x, block_side);
+            size_t cy = idx_at(in_y, block_y, block_side);
             for (size_t sy = 0; sy < channel->sub_y; sy++) {
               for (size_t sx = 0; sx < channel->sub_x; sx++) {
-                size_t y = cy * channel->sub_y + sy;
-                size_t x = cx * channel->sub_x + sx;
+                size_t y = idx_at(sy, cy, channel->sub_y);
+                size_t x = idx_at(sx, cx, channel->sub_x);
                 *p(gradient, x, y, w, h) += alpha * dctb[j];
               }
             }
@@ -53,8 +53,8 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
         for (size_t j = 0; j < block_area; j += 4) {
           size_t in_y = j / block_side;
           size_t in_x = j % block_side;
-          size_t x = block_x * block_side + in_x;
-          size_t y = block_y * block_side + in_y;
+          size_t x = idx_at(in_x, block_x, block_side);
+          size_t y = idx_at(in_y, block_y, block_side);
           __m128 obj = _mm_load_ps(p(gradient, x, y, w, h));
           __m128 dctb_j = _mm_load_ps(&dctb[j]);
           obj += malpha * dctb_j;
@@ -166,14 +166,14 @@ static void clamp_dct_simd(struct channel *channel, float *boxed,
   for (size_t i = 0; i < blocks; i++) {
     for (size_t j = 0; j < block_area; j += 4) {
       __m128 v_qdct =
-          _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[i * block_area + j]));
+          _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[idx_at(j, i, block_area)]));
       __m128 v_q = _mm_cvtpi16_ps(*(__m64 *)&(channel->qtable[j]));
 
       __m128 min = (v_qdct - mhalf) * v_q;
       __m128 max = (v_qdct + mhalf) * v_q;
-      __m128 data = _mm_load_ps(&boxed[i * block_area + j]);
+      __m128 data = _mm_load_ps(&boxed[idx_at(j, i, block_area)]);
       data = _mm_max_ps(min, _mm_min_ps(max, data));
-      _mm_store_ps(&boxed[i * block_area + j], data);
+      _mm_store_ps(&boxed[idx_at(j, i, block_area)], data);
     }
   }
   _mm_empty();

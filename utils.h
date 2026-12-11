@@ -38,6 +38,8 @@ static inline unsigned ceil_div_u(unsigned x, unsigned y) {
   return x / y + (x % y != 0);
 }
 
+static inline size_t idx_at(size_t x, size_t y, size_t w) { return y * w + x; }
+
 // choose simd version or not, as chosen by the make parameter
 #ifdef USE_SIMD
 #define POSSIBLY_SIMD(x) x##_simd
@@ -87,7 +89,7 @@ static inline void check(unsigned x, unsigned y, unsigned w, unsigned h) {
 static inline float *p(float *in, unsigned x, unsigned y, unsigned w,
                        unsigned h) {
   check(x, y, w, h);
-  return &in[(size_t)y * w + x];
+  return &in[idx_at(x, y, w)];
 }
 
 // allocate aligned buffer for simd

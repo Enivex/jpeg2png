@@ -12,8 +12,8 @@ void unbox(float *restrict in, float *restrict out, unsigned w, unsigned h) {
     for (size_t block_x = 0; block_x < w / block_side; block_x++) {
       for (size_t in_y = 0; in_y < block_side; in_y++) {
         for (size_t in_x = 0; in_x < block_side; in_x++) {
-          *p(out, block_x * block_side + in_x, block_y * block_side + in_y, w,
-             h) = *in++;
+          *p(out, idx_at(in_x, block_x, block_side),
+             idx_at(in_y, block_y, block_side), w, h) = *in++;
         }
       }
     }
@@ -30,8 +30,8 @@ void box(float *restrict in, float *restrict out, unsigned w, unsigned h) {
     for (size_t block_x = 0; block_x < w / block_side; block_x++) {
       for (size_t in_y = 0; in_y < block_side; in_y++) {
         for (size_t in_x = 0; in_x < block_side; in_x++) {
-          *out++ = *p(in, block_x * block_side + in_x,
-                      block_y * block_side + in_y, w, h);
+          *out++ = *p(in, idx_at(in_x, block_x, block_side),
+                      idx_at(in_y, block_y, block_side), w, h);
         }
       }
     }
