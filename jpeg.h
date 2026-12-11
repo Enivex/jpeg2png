@@ -1,9 +1,8 @@
 #pragma once
 
+#include "jpeg2png.h"
 #include <stdint.h>
 #include <stdio.h>
-
-#include "jpeg2png.h"
 
 struct jpeg {
   unsigned h;

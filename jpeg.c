@@ -34,31 +34,32 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
   if (d.num_components != 1 && d.num_components != 3) {
     die("only grayscale and 3 component jpegs are supported");
   }
-  jpeg->nc = d.num_components;
+  jpeg->nc = (unsigned)d.num_components;
 
-  for (int c = 0; c < d.num_components; c++) {
-    unsigned i = d.comp_info[c].quant_tbl_no;
-    if (i >= NUM_QUANT_TBLS) {
+  for (size_t c = 0; c < jpeg->nc; c++) {
+    int i = d.comp_info[c].quant_tbl_no;
+    if (i < 0 || i >= NUM_QUANT_TBLS) {
       die("weird jpeg: invalid quant_tbl_no");
     }
     JQUANT_TBL *t = d.quant_tbl_ptrs[i];
     if (!t) {
       die("weird jpeg: no quant table pointer");
     }
-    for (unsigned j = 0; j < 64; j++) {
+    for (size_t j = 0; j < block_area; j++) {
       if (t->quantval[j] == 0) {
         die("invalid quantization table");
       }
     }
-    memcpy(&(jpeg->channels[c].qtable), t->quantval, sizeof(uint16_t) * 64);
+    memcpy(&(jpeg->channels[c].qtable), t->quantval,
+           sizeof(uint16_t) * block_area);
   }
 
   jvirt_barray_ptr *raw_qdct = jpeg_read_coefficients(&d);
-  for (int c = 0; c < d.num_components; c++) {
+  for (size_t c = 0; c < jpeg->nc; c++) {
     jpeg_component_info *i = &d.comp_info[c];
 
-    unsigned h = i->height_in_blocks * 8;
-    unsigned w = i->width_in_blocks * 8;
+    unsigned h = i->height_in_blocks * block_side;
+    unsigned w = i->width_in_blocks * block_side;
 
     struct channel *channel = &jpeg->channels[c];
 
@@ -67,10 +68,12 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
     channel->sub_x = d.max_h_samp_factor / i->h_samp_factor;
     channel->sub_y = d.max_v_samp_factor / i->v_samp_factor;
 
-    if (channel->h / 8 != ceil_div_u(ceil_div_u(jpeg->h, channel->sub_y), 8)) {
+    if (channel->h / block_side !=
+        ceil_div_u(ceil_div_u(jpeg->h, channel->sub_y), block_side)) {
       die("jpeg invalid channel y size");
     }
-    if (channel->w / 8 != ceil_div_u(ceil_div_u(jpeg->w, channel->sub_x), 8)) {
+    if (channel->w / block_side !=
+        ceil_div_u(ceil_div_u(jpeg->w, channel->sub_x), block_side)) {
       die("jpeg invalid channel x size");
     }
     if (SIZE_MAX / channel->h / channel->w / channel->sub_y / channel->sub_x <
@@ -84,12 +87,12 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
 
     channel->qdct = qdct;
 
-    for (unsigned y = 0; y < h / 8; y++) {
+    for (size_t y = 0; y < h / block_side; y++) {
       JBLOCKARRAY b =
           d.mem->access_virt_barray((void *)&d, raw_qdct[c], y, 1, false);
-      for (unsigned x = 0; x < w / 8; x++) {
-        memcpy(qdct, b[0][x], 64 * sizeof(int16_t));
-        qdct += 64;
+      for (size_t x = 0; x < w / block_side; x++) {
+        memcpy(qdct, b[0][x], block_area * sizeof(int16_t));
+        qdct += block_area;
       }
     }
   }
@@ -99,12 +102,12 @@ void read_jpeg(FILE *in, struct jpeg *jpeg) {
 // decode DCT coefficients into image data
 void decode_coefficients(struct channel *channel) {
   channel->samples = alloc_simd(sizeof(float) * channel->h * channel->w);
-  unsigned blocks = (channel->h / 8) * (channel->w / 8);
-  for (unsigned i = 0; i < blocks; i++) {
-    for (unsigned j = 0; j < 64; j++) {
-      channel->samples[i * 64 + j] =
-          channel->qdct[i * 64 + j] * channel->qtable[j];
+  unsigned blocks = (channel->h / block_side) * (channel->w / block_side);
+  for (size_t i = 0; i < blocks; i++) {
+    for (size_t j = 0; j < block_area; j++) {
+      channel->samples[i * block_area + j] =
+          channel->qdct[i * block_area + j] * channel->qtable[j];
     }
-    idct8x8s(&(channel->samples[i * 64]));
+    idct8x8s(&(channel->samples[i * block_area]));
   }
 }

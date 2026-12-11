@@ -107,11 +107,11 @@ void decode_file(const char *infile, const char *outfile,
   struct jpeg jpeg;
   read_jpeg(in, &jpeg);
   fclose(in);
-  for (unsigned c = 0; c < jpeg.nc; c++) {
+  for (size_t c = 0; c < jpeg.nc; c++) {
     struct channel *channel = &jpeg.channels[c];
     decode_coefficients(channel);
   }
-  for (unsigned i = 0; i < jpeg.nc; i++) {
+  for (size_t i = 0; i < jpeg.nc; i++) {
     struct channel *channel = &jpeg.channels[i];
     float *samples = alloc_simd(sizeof(float) * channel->h * channel->w);
 
@@ -128,7 +128,7 @@ void decode_file(const char *infile, const char *outfile,
             iterations[0]);
   } else {
     struct logger log = *plog;
-    for (unsigned i = 0; i < jpeg.nc; i++) {
+    for (size_t i = 0; i < jpeg.nc; i++) {
       log.channel = i;
       struct channel *channel = &jpeg.channels[i];
       compute(1, channel, &log, pb, weights[i], &pweights[i], iterations[i]);
@@ -155,7 +155,7 @@ void decode_file(const char *infile, const char *outfile,
   fclose(out);
 
   // clean up
-  for (unsigned i = 0; i < jpeg.nc; i++) {
+  for (size_t i = 0; i < jpeg.nc; i++) {
     free_simd(jpeg.channels[i].samples);
     free(jpeg.channels[i].qdct);
   }

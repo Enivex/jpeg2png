@@ -37,7 +37,7 @@ void idct8x8s(float a[64]) {
   float x0r, x0i, x1r, x1i, x2r, x2i, x3r, x3i;
   float xr, xi;
 
-  for (unsigned j = 0; j <= 7; j++) {
+  for (size_t j = 0; j <= 7; j++) {
     x1r = C8_1R * a[1 * 8 + j] + C8_1I * a[7 * 8 + j];
     x1i = C8_1R * a[7 * 8 + j] - C8_1I * a[1 * 8 + j];
     x3r = C8_3R * a[3 * 8 + j] + C8_3I * a[5 * 8 + j];
@@ -65,7 +65,7 @@ void idct8x8s(float a[64]) {
     a[6 * 8 + j] = x2i - x3r;
     a[1 * 8 + j] = x2i + x3r;
   }
-  for (unsigned j = 0; j <= 7; j++) {
+  for (size_t j = 0; j <= 7; j++) {
     x1r = C8_1R * a[j * 8 + 1] + C8_1I * a[j * 8 + 7];
     x1i = C8_1R * a[j * 8 + 7] - C8_1I * a[j * 8 + 1];
     x3r = C8_3R * a[j * 8 + 3] + C8_3I * a[j * 8 + 5];
@@ -101,7 +101,7 @@ void dct8x8s(float a[64]) {
   float x0r, x0i, x1r, x1i, x2r, x2i, x3r, x3i;
   float xr, xi;
 
-  for (unsigned j = 0; j <= 7; j++) {
+  for (size_t j = 0; j <= 7; j++) {
     x0r = a[0 * 8 + j] + a[7 * 8 + j];
     x1r = a[0 * 8 + j] - a[7 * 8 + j];
     x0i = a[2 * 8 + j] + a[5 * 8 + j];
@@ -129,7 +129,7 @@ void dct8x8s(float a[64]) {
     a[3 * 8 + j] = C8_3R * x3r - C8_3I * x3i;
     a[5 * 8 + j] = C8_3R * x3i + C8_3I * x3r;
   }
-  for (unsigned j = 0; j <= 7; j++) {
+  for (size_t j = 0; j <= 7; j++) {
     x0r = a[j * 8 + 0] + a[j * 8 + 7];
     x1r = a[j * 8 + 0] - a[j * 8 + 7];
     x0i = a[j * 8 + 2] + a[j * 8 + 5];

@@ -62,8 +62,8 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
   static constexpr float Cgr = (Cr * Kr) / Kg;
 
   // write png lines
-  for (unsigned i = 0; i < h; i++) {
-    for (unsigned j = 0; j < w; j++) {
+  for (size_t i = 0; i < h; i++) {
+    for (size_t j = 0; j < w; j++) {
       float yi = *p(y->samples, j, i, y->w, y->h);
 
       unsigned r;
@@ -106,8 +106,8 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
   if (!rows) {
     die("allocation failure");
   }
-  for (unsigned i = 0; i < h; i++) {
-    rows[i] = &image_data[(size_t)i * w * nc * bytes];
+  for (size_t i = 0; i < h; i++) {
+    rows[i] = &image_data[i * w * nc * bytes];
   }
   // write
   png_write_image(png_ptr, rows);

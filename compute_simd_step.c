@@ -9,14 +9,15 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
                                      struct channel *channel, float *dct,
                                      float *gradient) {
   double prob_dist = 0.;
-  unsigned block_w = channel->w / 8;
-  unsigned block_h = channel->h / 8;
-  for (unsigned block_y = 0; block_y < block_h; block_y++) {
-    for (unsigned block_x = 0; block_x < block_w; block_x++) {
-      unsigned i = block_y * block_w + block_x;
-      float *dctb = &dct[i * 64];
-      for (unsigned j = 0; j < 64; j += 4) {
-        __m128 v_qdct = _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[i * 64 + j]));
+  unsigned blocks_x = channel->w / block_side;
+  unsigned blocks_y = channel->h / block_side;
+  for (size_t block_y = 0; block_y < blocks_y; block_y++) {
+    for (size_t block_x = 0; block_x < blocks_x; block_x++) {
+      size_t i = block_y * blocks_x + block_x;
+      float *dctb = &dct[i * block_area];
+      for (size_t j = 0; j < block_area; j += 4) {
+        __m128 v_qdct =
+            _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[i * block_area + j]));
         __m128 v_q = _mm_cvtpi16_ps(*(__m64 *)&(channel->qtable[j]));
         _mm_empty();
 
@@ -32,15 +33,15 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
       }
       idct8x8s(dctb);
       if (channel->sub_x > 1 || channel->sub_y > 1) {
-        for (unsigned in_y = 0; in_y < 8; in_y++) {
-          for (unsigned in_x = 0; in_x < 8; in_x++) {
-            unsigned j = in_y * 8 + in_x;
-            unsigned cx = block_x * 8 + in_x;
-            unsigned cy = block_y * 8 + in_y;
-            for (unsigned sy = 0; sy < channel->sub_y; sy++) {
-              for (unsigned sx = 0; sx < channel->sub_x; sx++) {
-                unsigned y = cy * channel->sub_y + sy;
-                unsigned x = cx * channel->sub_x + sx;
+        for (size_t in_y = 0; in_y < block_side; in_y++) {
+          for (size_t in_x = 0; in_x < block_side; in_x++) {
+            size_t j = in_y * block_side + in_x;
+            size_t cx = block_x * block_side + in_x;
+            size_t cy = block_y * block_side + in_y;
+            for (size_t sy = 0; sy < channel->sub_y; sy++) {
+              for (size_t sx = 0; sx < channel->sub_x; sx++) {
+                size_t y = cy * channel->sub_y + sy;
+                size_t x = cx * channel->sub_x + sx;
                 *p(gradient, x, y, w, h) += alpha * dctb[j];
               }
             }
@@ -48,11 +49,11 @@ static double compute_step_prob_simd(unsigned w, unsigned h, float alpha,
         }
       } else {
         __m128 malpha = _mm_set_ps1(alpha);
-        for (unsigned j = 0; j < 64; j += 4) {
-          unsigned in_y = j / 8;
-          unsigned in_x = j % 8;
-          unsigned x = block_x * 8 + in_x;
-          unsigned y = block_y * 8 + in_y;
+        for (size_t j = 0; j < block_area; j += 4) {
+          size_t in_y = j / block_side;
+          size_t in_x = j % block_side;
+          size_t x = block_x * block_side + in_x;
+          size_t y = block_y * block_side + in_y;
           __m128 obj = _mm_load_ps(p(gradient, x, y, w, h));
           __m128 dctb_j = _mm_load_ps(&dctb[j]);
           obj += malpha * dctb_j;
@@ -72,7 +73,7 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h, unsigned nc,
 
   __m128 g_xs[3] = {0};
   __m128 g_ys[3] = {0};
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     struct buffer *buffer = &buffers[c];
     __m128 here = _mm_load_ps(p(buffer->samples, x, y, w, h));
     // forward gradient x
@@ -82,7 +83,7 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h, unsigned nc,
   }
   // norm
   __m128 g_norm = mzero;
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     g_norm += sq_m128(g_xs[c]);
     g_norm += sq_m128(g_ys[c]);
   }
@@ -100,7 +101,7 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h, unsigned nc,
   g_norm = _mm_or_ps(g_norm, _mm_and_ps(minf, _mm_cmpeq_ps(g_norm, mzero)));
 
   // compute derivatives
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     __m128 g_x = g_xs[c];
     __m128 g_y = g_ys[c];
     struct buffer *buffer = &buffers[c];
@@ -129,7 +130,7 @@ static void compute_step_tv_inner_simd(unsigned w, unsigned h, unsigned nc,
     }
   }
   // store
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     struct buffer *buffer = &buffers[c];
     _mm_store_ps(p(buffer->delta[0], x, y, w, h), g_xs[c]);
     _mm_store_ps(p(buffer->delta[1], x, y, w, h), g_ys[c]);
@@ -144,15 +145,15 @@ static double compute_step_tv_simd(unsigned w, unsigned h, unsigned nc,
 
   double tv = 0.;
   ASSUME(nc <= 3);
-  for (unsigned y = 0; y < h - 1; y++) {
-    for (unsigned x = 0; x < w - 4; x += 4) {
+  for (size_t y = 0; y < h - 1; y++) {
+    for (size_t x = 0; x < w - 4; x += 4) {
       compute_step_tv_inner_simd(w, h, nc, buffers, x, y, &tv);
     }
-    for (unsigned x = w - 4; x < w; x++) {
+    for (size_t x = w - 4; x < w; x++) {
       compute_step_tv_inner_c(w, h, nc, buffers, x, y, &tv);
     }
   }
-  for (unsigned x = 0; x < w; x++) {
+  for (size_t x = 0; x < w; x++) {
     compute_step_tv_inner_c(w, h, nc, buffers, x, h - 1, &tv);
   }
   return tv;
@@ -161,16 +162,17 @@ static double compute_step_tv_simd(unsigned w, unsigned h, unsigned nc,
 static void clamp_dct_simd(struct channel *channel, float *boxed,
                            unsigned blocks) {
   __m128 mhalf = _mm_set_ps1(0.5);
-  for (unsigned i = 0; i < blocks; i++) {
-    for (unsigned j = 0; j < 64; j += 4) {
-      __m128 v_qdct = _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[i * 64 + j]));
+  for (size_t i = 0; i < blocks; i++) {
+    for (size_t j = 0; j < block_area; j += 4) {
+      __m128 v_qdct =
+          _mm_cvtpi16_ps(*(__m64 *)&(channel->qdct[i * block_area + j]));
       __m128 v_q = _mm_cvtpi16_ps(*(__m64 *)&(channel->qtable[j]));
 
       __m128 min = (v_qdct - mhalf) * v_q;
       __m128 max = (v_qdct + mhalf) * v_q;
-      __m128 data = _mm_load_ps(&boxed[i * 64 + j]);
+      __m128 data = _mm_load_ps(&boxed[i * block_area + j]);
       data = _mm_max_ps(min, _mm_min_ps(max, data));
-      _mm_store_ps(&boxed[i * 64 + j], data);
+      _mm_store_ps(&boxed[i * block_area + j], data);
     }
   }
   _mm_empty();
@@ -189,7 +191,7 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h, unsigned nc,
 
   __m128 malpha = _mm_set_ps1(alpha * 1. / sqrtf(nc));
 
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     struct buffer *buffer = &buffers[c];
 
     __m128 g_x = _mm_load_ps(p(buffer->delta[0], x, y, w, h));
@@ -209,7 +211,7 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h, unsigned nc,
 
   // norm
   __m128 g2_norm = mzero;
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     g2_norm +=
         sq_m128(g_xxs[c]) + mtwo * sq_m128(g_xy_syms[c]) + sq_m128(g_yys[c]);
   }
@@ -224,7 +226,7 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h, unsigned nc,
   // set zeroes to infinity
   g2_norm = _mm_or_ps(g2_norm, _mm_and_ps(minf, _mm_cmpeq_ps(g2_norm, mzero)));
 
-  for (unsigned c = 0; c < nc; c++) {
+  for (size_t c = 0; c < nc; c++) {
     __m128 g_xx = g_xxs[c];
     __m128 g_yy = g_yys[c];
     __m128 g_xy_sym = g_xy_syms[c];
@@ -286,26 +288,26 @@ static void compute_step_tv2_inner_simd(unsigned w, unsigned h, unsigned nc,
 
 static double compute_step_tv2_simd(unsigned w, unsigned h, unsigned nc,
                                     struct buffer buffers[nc], float alpha) {
-  if (w < 8 || h < 2) {
+  if (w < block_side || h < 2) {
     return compute_step_tv2_c(w, h, nc, buffers, alpha);
   }
 
   double tv2 = 0.;
-  for (unsigned x = 0; x < w; x++) {
+  for (size_t x = 0; x < w; x++) {
     compute_step_tv2_inner_c(w, h, nc, buffers, alpha, x, 0, &tv2);
   }
-  for (unsigned y = 1; y < h - 1; y++) {
-    for (unsigned x = 0; x < 4; x++) {
+  for (size_t y = 1; y < h - 1; y++) {
+    for (size_t x = 0; x < 4; x++) {
       compute_step_tv2_inner_c(w, h, nc, buffers, alpha, x, y, &tv2);
     }
-    for (unsigned x = 4; x < w - 4; x += 4) {
+    for (size_t x = 4; x < w - 4; x += 4) {
       compute_step_tv2_inner_simd(w, h, nc, buffers, alpha, x, y, &tv2);
     }
-    for (unsigned x = w - 4; x < w; x++) {
+    for (size_t x = w - 4; x < w; x++) {
       compute_step_tv2_inner_c(w, h, nc, buffers, alpha, x, y, &tv2);
     }
   }
-  for (unsigned x = 0; x < w; x++) {
+  for (size_t x = 0; x < w; x++) {
     compute_step_tv2_inner_c(w, h, nc, buffers, alpha, x, h - 1, &tv2);
   }
   return tv2;

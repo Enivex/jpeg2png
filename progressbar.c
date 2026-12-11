@@ -18,10 +18,10 @@ static void progressbar_show(struct progressbar *pb) {
   unsigned percentage = get_percentage(pb->current, pb->max);
 
   printf("\r[");
-  for (unsigned i = 0; i < to_print; i++) {
+  for (size_t i = 0; i < to_print; i++) {
     printf("#");
   }
-  for (unsigned i = 0; i < progressbar_width - to_print; i++) {
+  for (size_t i = 0; i < progressbar_width - to_print; i++) {
     printf(" ");
   }
   printf("] %3u%%", percentage);
@@ -55,7 +55,7 @@ void progressbar_inc(struct progressbar *pb) { progressbar_add(pb, 1); }
 void progressbar_clear(struct progressbar *pb) {
   (void)pb;
   printf("\r");
-  for (unsigned i = 0; i < progressbar_width + 7; i++) {
+  for (size_t i = 0; i < progressbar_width + 7; i++) {
     printf(" ");
   }
   fflush(stdout);
