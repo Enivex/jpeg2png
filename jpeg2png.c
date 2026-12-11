@@ -21,18 +21,15 @@ static constexpr float default_pweight = 0.001f;
 static constexpr unsigned default_iterations = 50;
 
 // decode a single JPEG file smoothly
-void decode_file(const char *infile, const char *outfile,
-                 unsigned iterations, float weight, float pweight,
-                 unsigned png_bits, struct progressbar *pb,
+void decode_file(FILE *in, const char *outfile, unsigned iterations,
+                 float weight, float pweight,
+                 unsigned png_bits, bool force, struct progressbar *pb,
                  struct logger *plog) {
-  // decode jpg normally
-  FILE *in = fopen(infile, "rb");
-  if (!in) {
-    die_perror("could not open input file `%s`", infile);
-  }
   struct jpeg jpeg;
   read_jpeg(in, &jpeg);
-  fclose(in);
+  if (fclose(in) != 0) {
+    die_perror("could not close input file");
+  }
   for (size_t c = 0; c < jpeg.nc; c++) {
     struct channel *channel = &jpeg.channels[c];
     decode_coefficients(channel);
@@ -58,14 +55,19 @@ void decode_file(const char *infile, const char *outfile,
   }
 
   // write png
-  FILE *out = fopen(outfile, "wb");
+  FILE *out = fopen(outfile, force ? "wb" : "wbx");
   if (!out) {
+    if (!force && errno == EEXIST) {
+      die("not overwriting output file `%s`", outfile);
+    }
     die_perror("could not open output file `%s`", outfile);
   }
   write_png(out, jpeg.w, jpeg.h, png_bits, jpeg.nc, luma,
             jpeg.nc == 3 ? &jpeg.channels[1] : nullptr,
             jpeg.nc == 3 ? &jpeg.channels[2] : nullptr);
-  fclose(out);
+  if (fclose(out) != 0) {
+    die_perror("could not close output file `%s`", outfile);
+  }
 
   // clean up
   for (size_t i = 0; i < jpeg.nc; i++) {
@@ -102,11 +104,12 @@ int main(int argc, const char **argv) {
   struct argparse_option options[] = {
       OPT_STRING(
           'o', "output", &outfile,
-          "Output file name (Default: Same as input with .png extension)",
+          "Output file name (Default: Input name with .png extension; "
+          "use --force to overwrite)",
           nullptr, 0, OPT_NONEG),
       OPT_BOOLEAN('f', "force", &force,
-                  "Allow overwriting output when using the default name",
-                  nullptr, 0, OPT_NONEG),
+                  "Allow overwriting existing output files", nullptr, 0,
+                  OPT_NONEG),
       OPT_BOOLEAN(0, "16bit", &sixteen_bits, "Output as 16-bit .png", nullptr,
                   0, OPT_NONEG),
 
@@ -175,6 +178,12 @@ int main(int argc, const char **argv) {
     iterations = (unsigned)value;
   }
 
+  const char *infile = argv[0];
+  FILE *in = fopen(infile, "rb");
+  if (!in) {
+    die_perror("could not open input file `%s`", infile);
+  }
+
   FILE *csv_log = nullptr;
   if (csv_log_path) {
     csv_log = fopen(csv_log_path, "wb");
@@ -189,15 +198,8 @@ int main(int argc, const char **argv) {
   struct logger log;
   logger_start(&log, csv_log);
 
-  const char *infile = argv[0];
   char *default_outfile = nullptr;
   if (!outfile) {
-    FILE *in = fopen(infile, "rb");
-    if (!in) {
-      die("could not open input file `%s`", infile);
-    }
-    fclose(in);
-
     size_t l = strlen(infile);
     size_t e = l;
     if (l >= 5 && memcmp(".jpeg", &infile[l - 5], 5) == 0) {
@@ -213,22 +215,15 @@ int main(int argc, const char **argv) {
     memcpy(default_outfile + e, ".png", 5);
     outfile = default_outfile;
 
-    if (!force) {
-      // don't overwrite when not given -o or -f, racy
-      FILE *out = fopen(outfile, "rb");
-      if (out) {
-        die("not overwriting output file `%s`", outfile);
-      }
-    }
-
-    FILE *out = fopen(outfile, "wb");
-    if (!out) {
-      die("could not open output file `%s`", outfile);
-    }
-    fclose(out);
-    remove(outfile);
   }
-
+  if (!force) {
+    // don't overwrite without -f, racy
+    FILE *existing = fopen(outfile, "rb");
+    if (existing) {
+      fclose(existing);
+      die("not overwriting output file `%s`", outfile);
+    }
+  }
   // initialize progress bar
   struct progressbar pb;
   if (!quiet) {
@@ -238,7 +233,7 @@ int main(int argc, const char **argv) {
 
   // decode the input file smoothly
   log.filename = infile;
-  decode_file(infile, outfile, iterations, weight, pweight, png_bits,
+  decode_file(in, outfile, iterations, weight, pweight, png_bits, force,
               quiet ? nullptr : &pb, &log);
 
   // clean up
