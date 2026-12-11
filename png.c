@@ -15,13 +15,11 @@ static noreturn void png_die(png_struct *png_ptr, const char *error_msg) {
 static inline float clamp(float x) { return clamp_f(x, 0.f, 255.f); }
 
 // write image to PNG file
-void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
-               struct channel *y, struct channel *cb, struct channel *cr) {
+void write_png(FILE *out, unsigned w, unsigned h, bool sixteen_bits,
+               unsigned nc, struct channel *y, struct channel *cb,
+               struct channel *cr) {
   // initialize png
-  ASSUME(bits == 8 || bits == 16);
   ASSUME(nc == 1 || nc == 3);
-
-  unsigned bytes = bits / 8;
 
   int color_type = nc == 1 ? PNG_COLOR_TYPE_GRAY : PNG_COLOR_TYPE_RGB;
 
@@ -33,22 +31,24 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
 
   png_info *info_ptr = png_create_info_struct(png_ptr);
   if (!info_ptr) {
-    die("could not initialize PNG info struct");
+    die("Could not initialize PNG info struct");
   }
 
   void *error = png_get_error_ptr(png_ptr);
   png_set_error_fn(png_ptr, error, png_die, nullptr);
   png_init_io(png_ptr, out);
-  png_set_IHDR(png_ptr, info_ptr, w, h, bits, color_type, PNG_INTERLACE_NONE,
-               PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
+  png_set_IHDR(png_ptr, info_ptr, w, h, sixteen_bits ? 16 : 8, color_type,
+               PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE,
+               PNG_FILTER_TYPE_BASE);
   png_write_info(png_ptr, info_ptr);
 
+  unsigned bytes = sixteen_bits ? 2 : 1;
   png_byte *image_data = malloc(sizeof(png_byte) * h * w * nc * bytes);
   if (!image_data) {
-    die("could not allocate image data");
+    die("Could not allocate image data");
   }
 
-  const float bitfactor = bits == 8 ? 1.0f : 257.0f;
+  const float bitfactor = sixteen_bits ? 257.0f : 1.0f;
 
   // ITU-R BT.601 constants for YCbCr to RGB conversion
   static constexpr float Kr = 0.299f;
@@ -82,7 +82,7 @@ void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
 
       // write to png line
       png_byte *here = &image_data[idx_at(j, i, w) * nc * bytes];
-      if (bits == 8) {
+      if (!sixteen_bits) {
         here[0] = r & 0xFF;
         if (nc == 3) {
           here[1] = g & 0xFF;

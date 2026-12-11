@@ -20,9 +20,9 @@ static constexpr float default_weight = 0.3f;
 static constexpr float default_pweight = 0.001f;
 static constexpr unsigned default_iterations = 50;
 
-static void optimize_jpeg(struct jpeg *jpeg, unsigned iterations,
-                          float weight, float pweight,
-                          struct progressbar *pb, struct logger *log) {
+static void optimize_jpeg(struct jpeg *jpeg, unsigned iterations, float weight,
+                          float pweight, struct progressbar *pb,
+                          struct logger *log) {
   for (size_t c = 0; c < jpeg->nc; c++) {
     struct channel *channel = &jpeg->channels[c];
     decode_coefficients(channel);
@@ -47,34 +47,34 @@ static void optimize_jpeg(struct jpeg *jpeg, unsigned iterations,
 }
 
 static void write_png_file(struct jpeg *jpeg, const char *outfile,
-                           unsigned png_bits, bool force) {
+                           bool sixteen_bits, bool force) {
   FILE *out = fopen(outfile, force ? "wb" : "wbx");
   if (!out) {
     if (!force && errno == EEXIST) {
-      die("not overwriting output file `%s`", outfile);
+      die("Output file `%s` exists already, use --force to overwrite", outfile);
     }
-    die_perror("could not open output file `%s`", outfile);
+    die_perror("Could not open output file `%s`", outfile);
   }
-  write_png(out, jpeg->w, jpeg->h, png_bits, jpeg->nc, &jpeg->channels[0],
+  write_png(out, jpeg->w, jpeg->h, sixteen_bits, jpeg->nc, &jpeg->channels[0],
             jpeg->nc == 3 ? &jpeg->channels[1] : nullptr,
             jpeg->nc == 3 ? &jpeg->channels[2] : nullptr);
   if (fclose(out) != 0) {
-    die_perror("could not close output file `%s`", outfile);
+    die_perror("Could not close output file `%s`", outfile);
   }
 }
 
 // decode a single JPEG file smoothly
 void decode_file(FILE *in, const char *outfile, unsigned iterations,
-                 float weight, float pweight, unsigned png_bits, bool force,
+                 float weight, float pweight, bool sixteen_bits, bool force,
                  struct progressbar *pb, struct logger *log) {
   struct jpeg jpeg;
   read_jpeg(in, &jpeg);
   if (fclose(in) != 0) {
-    die_perror("could not close input file");
+    die_perror("Could not close input file");
   }
 
   optimize_jpeg(&jpeg, iterations, weight, pweight, pb, log);
-  write_png_file(&jpeg, outfile, png_bits, force);
+  write_png_file(&jpeg, outfile, sixteen_bits, force);
 
   // clean up
   for (size_t i = 0; i < jpeg.nc; i++) {
@@ -109,11 +109,9 @@ int main(int argc, const char **argv) {
            "Weight for second-order variation (Default: %g)",
            (double)default_weight);
   struct argparse_option options[] = {
-      OPT_STRING(
-          'o', "output", &outfile,
-          "Output file name (Default: Input name with .png extension; "
-          "use --force to overwrite)",
-          nullptr, 0, OPT_NONEG),
+      OPT_STRING('o', "output", &outfile,
+                 "Output file name (Default: Input name with .png extension)",
+                 nullptr, 0, OPT_NONEG),
       OPT_BOOLEAN('f', "force", &force,
                   "Allow overwriting existing output files", nullptr, 0,
                   OPT_NONEG),
@@ -158,7 +156,7 @@ int main(int argc, const char **argv) {
     errno = 0;
     weight = strtof(weight_arg, &end);
     if (errno == ERANGE || end == weight_arg || *end != '\0') {
-      die("invalid weight");
+      die("Invalid second-order weight");
     }
   }
   float pweight = default_pweight;
@@ -167,20 +165,20 @@ int main(int argc, const char **argv) {
     errno = 0;
     pweight = strtof(pweight_arg, &end);
     if (errno == ERANGE || end == pweight_arg || *end != '\0') {
-      die("invalid probability weight");
+      die("Invalid probability weight");
     }
   }
   unsigned iterations = default_iterations;
   if (iterations_arg) {
     if (iterations_arg[0] < '0' || iterations_arg[0] > '9') {
-      die("invalid number of iterations");
+      die("Invalid number of iterations");
     }
     char *end;
     errno = 0;
     unsigned long value = strtoul(iterations_arg, &end, 10);
     if (errno == ERANGE || end == iterations_arg || *end != '\0' ||
         value > UINT_MAX) {
-      die("invalid number of iterations");
+      die("Invalid number of iterations");
     }
     iterations = (unsigned)value;
   }
@@ -188,18 +186,16 @@ int main(int argc, const char **argv) {
   const char *infile = argv[0];
   FILE *in = fopen(infile, "rb");
   if (!in) {
-    die_perror("could not open input file `%s`", infile);
+    die_perror("Could not open input file `%s`", infile);
   }
 
   FILE *csv_log = nullptr;
   if (csv_log_path) {
     csv_log = fopen(csv_log_path, "wb");
     if (!csv_log) {
-      die_perror("could not open csv log `%s`", csv_log_path);
+      die_perror("Could not open csv log `%s`", csv_log_path);
     }
   }
-
-  unsigned png_bits = sixteen_bits ? 16 : 8;
 
   // initialize logger
   struct logger log;
@@ -221,14 +217,13 @@ int main(int argc, const char **argv) {
     memcpy(default_outfile, infile, e);
     memcpy(default_outfile + e, ".png", 5);
     outfile = default_outfile;
-
   }
   if (!force) {
     // don't overwrite without -f, racy
     FILE *existing = fopen(outfile, "rb");
     if (existing) {
       fclose(existing);
-      die("not overwriting output file `%s`", outfile);
+      die("Output file `%s` exists already, use --force to overwrite", outfile);
     }
   }
   // initialize progress bar
@@ -240,7 +235,7 @@ int main(int argc, const char **argv) {
 
   // decode the input file smoothly
   log.filename = infile;
-  decode_file(in, outfile, iterations, weight, pweight, png_bits, force,
+  decode_file(in, outfile, iterations, weight, pweight, sixteen_bits, force,
               quiet ? nullptr : &pb, &log);
 
   // clean up
