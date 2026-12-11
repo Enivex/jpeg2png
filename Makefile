@@ -23,7 +23,6 @@ CFLAGS+=-fno-math-errno
 CFLAGS+=-ffp-contract=off
 CFLAGS+=-g
 WARN_FLAGS+=-Wall -Wextra -Winline -Wshadow
-NO_WARN_FLAGS+=-w
 ifeq ($(CC),)
 CC=$(HOST)gcc
 endif
@@ -31,7 +30,7 @@ ifeq ($(WINDRES),)
 WINDRES=$(HOST)windres
 endif
 LIBS+=-ljpeg -lpng -lm -lz
-OBJS+=jpeg2png.o utils.o jpeg.o png.o box.o compute.o logger.o progressbar.o fp_exceptions.o gopt/gopt.o ooura/dct.o
+OBJS+=jpeg2png.o utils.o jpeg.o png.o box.o compute.o logger.o progressbar.o fp_exceptions.o argparse/argparse.o ooura/dct.o
 HOST=
 EXE=
 
@@ -75,9 +74,6 @@ jpeg2png$(EXE): $(OBJS) $(RES) Makefile
 	$(CC) $(OBJS) $(RES) -o $@ $(LDFLAGS) $(LIBS)
 
 -include $(OBJS:.o=.d)
-
-gopt/gopt.o: gopt/gopt.c gopt/gopt.h Makefile
-	$(CC) $< -c -o $@ $(CFLAGS) $(NO_WARN_FLAGS)
 
 %.o: %.c Makefile
 	$(CC) -MP -MMD $< -c -o $@ $(CFLAGS) $(WARN_FLAGS)

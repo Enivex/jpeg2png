@@ -1,7 +1,6 @@
-#include "gopt/gopt.h"
+#include "argparse/argparse.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdnoreturn.h>
 #include <string.h>
 
 #include "box.h"
@@ -18,81 +17,6 @@
 static constexpr float default_weight = 0.3f;
 static constexpr float default_pweight = 0.001f;
 static constexpr unsigned default_iterations = 50;
-
-// print usage information and die
-noreturn static void usage() {
-  printf("usage: jpeg2png picture.jpg [-o picture.png] [flags...]\n"
-         "\n"
-         "-o picture.png\n"
-         "--output picture.png\n"
-         "\tpicture.png is the file name of the output file\n"
-         "\tthe output file will be overwritten if this flag is used\n"
-         "\tdefault value: original file name with the extension .png\n"
-         "\n");
-  printf("-f\n"
-         "--force\n"
-         "\toverwrite output files even when not given explicit file names\n"
-         "\n");
-  printf(
-      "-w weight[,weight_cb,weight_cr]\n"
-      "--second-order-weight weight[,weight_cb,weight_cr]\n"
-      "\tweight is a floating point number for TGV weight alpha_1\n"
-      "\thigher values give smoother transitions with less staircasing\n"
-      "\ta value of 1.0 means equivalent weight to the first order weight\n"
-      "\ta value of 0.0 means plain Total Variation, and gives a speed boost\n"
-      "\tweights for the chroma components always default to 0.\n"
-      "\tdefault value: %g\n"
-      "\n",
-      default_weight);
-  printf("-p pweight[,pweight_cb,pweight_cr]\n"
-         "--probability-weight pweight[,pweight_cb,pweight_cr]\n"
-         "\tpweight is a floating point number for DCT coefficient distance "
-         "weight\n"
-         "\thigher values make the result more similar to the source JPEG\n"
-         "\ta value of 1.0 means about equivalent weight to the first order "
-         "weight\n"
-         "\ta value of 0.0 means to ignore this and gives a speed boost\n"
-         "\tweights for the chroma components default to the luma weight\n"
-         "\tdefault value: %g\n"
-         "\n",
-         default_pweight);
-  printf(
-      "-i iterations[,iterations_cb,iterations_cr]\n"
-      "--iterations iterations[,iterations_cb,iterations_cr]\n"
-      "\titerations is an integer for the number of optimization steps\n"
-      "\thigher values give better results but take more time\n"
-      "\titerations for the chroma components default to the luma iterations\n"
-      "\tdefault value: %d\n"
-      "\n",
-      default_iterations);
-  printf("-q\n"
-         "--quiet\n"
-         "\tdon't show the progress bar\n"
-         "\n");
-  printf("-s\n"
-         "--separate-components\n"
-         "\tseparately optimize components\n"
-         "\thowever the edges of different components can be different\n"
-         "\n");
-  printf("-1\n"
-         "--16-bits-png\n"
-         "\toutput PNG with 16 bits color depth instead of the usual 8 bits\n"
-         "\tyou should use a high number of iterations when using this option\n"
-         "\n");
-  printf("-c csv_log\n"
-         "--csv_log csv_log\n"
-         "\tcsv_log is a file name for the optimization log\n"
-         "\tdefault: none\n"
-         "\n");
-  printf("-h\n"
-         "--help\n"
-         "\tdisplay this help text and exit\n"
-         "\n");
-  printf("-V\n"
-         "--version\n"
-         "\tdisplay version information and exit\n");
-  exit(EXIT_FAILURE);
-}
 
 // decode a single JPEG file smoothly
 void decode_file(const char *infile, const char *outfile,
@@ -166,41 +90,78 @@ struct progressbar *main_progressbar;
 int main(int argc, const char **argv) {
   enable_fp_exceptions();
 
-  // define command line flags
-  void *options = gopt_sort(
-      &argc, argv,
-      gopt_start(
-          gopt_option('h', GOPT_NOARG, gopt_shorts('h', '?'),
-                      gopt_longs("help")),
-          gopt_option('V', GOPT_NOARG, gopt_shorts('V'), gopt_longs("version")),
-          gopt_option('o', GOPT_ARG, gopt_shorts('o'), gopt_longs("output")),
-          gopt_option('f', GOPT_NOARG, gopt_shorts('f'), gopt_longs("force")),
-          gopt_option('c', GOPT_ARG, gopt_shorts('c'), gopt_longs("csv-log")),
-          gopt_option('q', GOPT_NOARG, gopt_shorts('q'), gopt_longs("quiet")),
-          gopt_option('s', GOPT_NOARG, gopt_shorts('s'),
-                      gopt_longs("separate-components")),
-          gopt_option('1', GOPT_NOARG, gopt_shorts('1'),
-                      gopt_longs("16-bits-png")),
-          gopt_option('i', GOPT_ARG, gopt_shorts('i'),
-                      gopt_longs("iterations")),
-          gopt_option('p', GOPT_ARG, gopt_shorts('p'),
-                      gopt_longs("probability-weight")),
-          gopt_option('w', GOPT_ARG, gopt_shorts('w'),
-                      gopt_longs("second-order-weight"))));
-  // parse command line flags
-  if (gopt(options, 'V')) {
+  int show_version = 0;
+  int force = 0;
+  int quiet = 0;
+  int separate = 0;
+  int sixteen_bits = 0;
+  const char *outfile = nullptr;
+  const char *csv_log_path = nullptr;
+  const char *iterations_arg = nullptr;
+  const char *pweight_arg = nullptr;
+  const char *weight_arg = nullptr;
+  const char *const usages[] = {"jpeg2png picture.jpg [options]", nullptr};
+  char iterations_help[64];
+  char pweight_help[64];
+  char weight_help[64];
+  snprintf(iterations_help, sizeof(iterations_help), "Iterations (Default: %u)",
+           default_iterations);
+  snprintf(pweight_help, sizeof(pweight_help),
+           "Weight for DCT distance (Default: %g)", (double)default_pweight);
+  snprintf(weight_help, sizeof(weight_help),
+           "Weight for second-order variation (Default: %g)",
+           (double)default_weight);
+  struct argparse_option options[] = {
+      OPT_STRING(
+          'o', "output", &outfile,
+          "Output file name (Default: Same as input with .png extension)",
+          nullptr, 0, OPT_NONEG),
+      OPT_BOOLEAN('f', "force", &force,
+                  "Allow overwriting output when using the default name",
+                  nullptr, 0, OPT_NONEG),
+      OPT_BOOLEAN(0, "16bit", &sixteen_bits, "Output as 16-bit .png", nullptr,
+                  0, OPT_NONEG),
+
+      OPT_GROUP("Optimization options"),
+      OPT_STRING('i', "iterations", &iterations_arg, iterations_help, nullptr,
+                 0, OPT_NONEG),
+      OPT_STRING('p', "probability-weight", &pweight_arg, pweight_help, nullptr,
+                 0, OPT_NONEG),
+      OPT_STRING('w', "second-order-weight", &weight_arg, weight_help, nullptr,
+                 0, OPT_NONEG),
+      OPT_BOOLEAN(0, "separate", &separate, "Optimize components separately",
+                  nullptr, 0, OPT_NONEG),
+
+      OPT_GROUP("Logging"),
+      OPT_STRING(0, "csv", &csv_log_path, "Write log to this CSV file", nullptr,
+                 0, OPT_NONEG),
+      OPT_BOOLEAN('q', "quiet", &quiet, "Do not show progress bar", nullptr, 0,
+                  OPT_NONEG),
+      OPT_GROUP("Miscellaneous"),
+      OPT_BOOLEAN('V', "version", &show_version, "Display version and exit",
+                  nullptr, 0, OPT_NONEG),
+      OPT_HELP(),
+      OPT_END(),
+  };
+  struct argparse parser;
+  argparse_init(&parser, options, usages, 0);
+  int operand_count = argparse_parse(&parser, argc, argv);
+
+  if (show_version) {
     printf("jpeg2png version " JPEG2PNG_VERSION " licensed GPLv3+\n");
-    exit(EXIT_FAILURE);
+    return EXIT_SUCCESS;
   }
-  if (argc != 2 || gopt(options, 'h')) {
-    usage();
+  if (operand_count != 1) {
+    argparse_usage(&parser);
+    return EXIT_FAILURE;
   }
 
-  bool all_together = !gopt(options, 's');
+  bool all_together = !separate;
 
   const char *arg_string;
   float weights[3] = {default_weight, 0., 0.};
-  if (gopt_arg(options, 'w', &arg_string)) {
+  if (weight_arg) {
+    arg_string = weight_arg;
     int n =
         sscanf(arg_string, "%f,%f,%f", &weights[0], &weights[1], &weights[2]);
     if (n == 3) {
@@ -215,7 +176,8 @@ int main(int argc, const char **argv) {
     }
   }
   float pweights[3] = {default_pweight, default_pweight, default_pweight};
-  if (gopt_arg(options, 'p', &arg_string)) {
+  if (pweight_arg) {
+    arg_string = pweight_arg;
     int n = sscanf(arg_string, "%f,%f,%f", &pweights[0], &pweights[1],
                    &pweights[2]);
     if (n == 3) {
@@ -229,7 +191,8 @@ int main(int argc, const char **argv) {
   }
   unsigned iterations[3] = {default_iterations, default_iterations,
                             default_iterations};
-  if (gopt_arg(options, 'i', &arg_string)) {
+  if (iterations_arg) {
+    arg_string = iterations_arg;
     int n = sscanf(arg_string, "%u,%u,%u", &iterations[0], &iterations[1],
                    &iterations[2]);
     if (n == 3) {
@@ -246,25 +209,22 @@ int main(int argc, const char **argv) {
   }
 
   FILE *csv_log = nullptr;
-  if (gopt_arg(options, 'c', &arg_string)) {
-    csv_log = fopen(arg_string, "wb");
+  if (csv_log_path) {
+    csv_log = fopen(csv_log_path, "wb");
     if (!csv_log) {
-      die_perror("could not open csv log `%s`", csv_log);
+      die_perror("could not open csv log `%s`", csv_log_path);
     }
   }
 
-  bool quiet = gopt(options, 'q');
-  unsigned png_bits = gopt(options, '1') ? 16 : 8;
-  bool force = gopt(options, 'f');
+  unsigned png_bits = sixteen_bits ? 16 : 8;
 
   // initialize logger
   struct logger log;
   logger_start(&log, csv_log);
 
-  const char *infile = argv[1];
-  const char *outfile;
+  const char *infile = argv[0];
   char *default_outfile = nullptr;
-  if (!gopt_arg(options, 'o', &outfile)) {
+  if (!outfile) {
     FILE *in = fopen(infile, "rb");
     if (!in) {
       die("could not open input file `%s`", infile);
@@ -325,8 +285,6 @@ int main(int argc, const char **argv) {
     progressbar_clear(&pb);
     main_progressbar = nullptr;
   }
-
-  gopt_free(options);
 
   if (csv_log) {
     fclose(csv_log);
