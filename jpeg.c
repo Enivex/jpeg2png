@@ -1,10 +1,8 @@
-#include <stdbool.h>
+#include <jpeglib.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include <jpeglib.h>
 
 #include "jpeg.h"
 #include "ooura/dct.h"

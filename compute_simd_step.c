@@ -1,3 +1,4 @@
+#include "channel.h"
 #include "utils.h"
 #include <math.h>
 #include <xmmintrin.h>

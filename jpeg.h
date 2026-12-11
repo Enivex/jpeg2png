@@ -1,7 +1,6 @@
 #pragma once
 
-#include "jpeg2png.h"
-#include <stdint.h>
+#include "channel.h"
 #include <stdio.h>
 
 struct jpeg {

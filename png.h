@@ -1,6 +1,6 @@
 #pragma once
 
-#include "jpeg2png.h"
+#include "channel.h"
 #include <stdio.h>
 
 void write_png(FILE *out, unsigned w, unsigned h, unsigned bits, unsigned nc,
